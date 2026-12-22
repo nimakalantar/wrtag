@@ -74,6 +74,7 @@
 #addon replaygain
 #addon subproc my-command args <files>
 #addon subsonicupdate
+#addon mbcollection
 
 # subsonic server settings, used by the subsonicupdate addon and command. the password can be plaintext or enc:<hex>
 # token auth is the default, use "password" auth for servers that do not support token auth
@@ -82,3 +83,9 @@
 #subsonic-user admin
 #subsonic-pass secret
 #subsonic-auth token
+
+# musicbrainz user collection settings, used by the mbcollection addon and mbupdate command
+
+#mb-user username
+#mb-pass password
+#mb-collection 00000000-0000-0000-0000-000000000000
