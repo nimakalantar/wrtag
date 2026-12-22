@@ -406,6 +406,14 @@ Stack 2; both edit addon/config/CLI surfaces, so rebase as needed.
 | 3.1 | `feat(addon): batch Flush lifecycle and subsonicupdate` | Optional addon `Flush(ctx)` interface and batch completion call sites (move/copy/reflink, sync, wrtagweb); `subsonic` client with token/password (`enc:`) auth; import addon marks dirty + one `startScan` per batch; `wrtag subsonicupdate` command; `-subsonic-*` flags. | Stack 1 PR 1.3 | `httptest` Subsonic token/password requests; one scan per batch across sync/multiple releases; manual command always scans |
 | 3.2 | `feat(mbcollection): MusicBrainz collection sync` | `musicbrainz` user client with digest auth; collection discovery/validation; addon queues `MUSICBRAINZ_ALBUMID` and flushes chunks of 200; `wrtag mbupdate [-remove] [-dry-run] [path...]` comparing filesystem snapshot to collection. | 3.1 | `httptest` MB digest-auth/collection API; chunking; `-remove` diff; `-dry-run`; explicit command errors non-zero |
 
+**Stack 3 progress**
+
+- Branch: `stack3/service-sync`
+- Completed:
+  - 3.1 — split into atomic commits `6aab072` `feat(addon): add batch Flush lifecycle`, `29d210c` `feat(subsonic): add subsonic client`, `3e11424` `feat(addon): add subsonicupdate addon`, `e5fb643` `feat(wrtag): add subsonicupdate command and subsonic flags`, `ed78345` `docs: document subsonicupdate addon, command, and flags`.
+  - 3.2 — `6530988` `feat(musicbrainz): add MusicBrainz collection user client`, `3209204` `feat(addon): add mbcollection addon`, `6d6da84` `feat(wrtag): add mbupdate command and MusicBrainz collection flags`, `4b3220f` `docs: document mbcollection addon, mbupdate command, and flags`.
+- Remaining: none.
+
 ### Cross-stack integration
 
 - **Merge order:** Stack 1 PRs 1.1–1.3 first → Stacks 2 and 3 in parallel → Stack 1 checks 1.4–1.6 and fixer 1.7 (or land 1.4–1.6 alongside review of Stacks 2/3). Stack 2 PR 2.4 can land any time after 2.1.
