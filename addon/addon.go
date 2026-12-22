@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"go.senan.xyz/wrtag/musicbrainz"
 	"go.senan.xyz/wrtag/subsonic"
 )
 
@@ -17,7 +18,9 @@ type Addon interface {
 // pointers refer to the active config, which is populated from flags before
 // addons run.
 type Services struct {
-	Subsonic *subsonic.Client
+	Subsonic              *subsonic.Client
+	MusicBrainz           *musicbrainz.UserClient
+	MusicBrainzCollection *string
 }
 
 // Configurable is an optional interface implemented by addons that need
