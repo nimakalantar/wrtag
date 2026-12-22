@@ -139,6 +139,16 @@ $ wrtag sync -age-older 24h           # find all releases older than 1 day and r
 $ wrtag sync -num-workers 16          # process a maximum of 16 releases at a time
 ```
 
+### Updating external services
+
+The `subsonicupdate` command triggers a library scan on your Subsonic server immediately. Use the `-subsonic-url`, `-subsonic-user`, `-subsonic-pass`, and `-subsonic-auth` options to configure the server. The password can be given in plaintext or encoded as `enc:<hex>`. Token authentication is used by default.
+
+```console
+$ wrtag -subsonic-url "https://music.example.com" -subsonic-user alice -subsonic-pass secret subsonicupdate
+```
+
+When the [subsonicupdate addon](#addon-subsonic-update) is enabled, the same scan is triggered automatically once per import batch (`move`, `copy`, `reflink`, `sync`, or each `wrtagweb` job) instead.
+
 ### Available operations
 
 The full list of core `wrtag` operations. They can be used in other tools like `wrtagweb` too.
@@ -444,6 +454,10 @@ Global configuration is used by all tools. Any option can be provided with a CLI
 | -path-format      | WRTAG_PATH_FORMAT      | path-format      | Path to root music directory including path format rules (see [Path format](#path-format))                                 |
 | -research-link    | WRTAG_RESEARCH_LINK    | research-link    | Define a helper URL to help find information about an unmatched release (stackable)                                        |
 | -score-min        | WRTAG_SCORE_MIN        | score-min        | The minimum score percentage (0-100) required for a MusicBrainz match to be considered valid (default 95)                  |
+| -subsonic-auth    | WRTAG_SUBSONIC_AUTH    | subsonic-auth    | Subsonic authentication mode, "token" or "password" (default token)                                                         |
+| -subsonic-pass    | WRTAG_SUBSONIC_PASS    | subsonic-pass    | Subsonic password, plaintext or enc:<hex>                                                                                    |
+| -subsonic-url     | WRTAG_SUBSONIC_URL     | subsonic-url     | Subsonic base URL (default <http://localhost:4040>)                                                                          |
+| -subsonic-user    | WRTAG_SUBSONIC_USER    | subsonic-user    | Subsonic username                                                                                                           |
 | -tag-config       | WRTAG_TAG_CONFIG       | tag-config       | Specify tag keep and drop rules when writing new tag revisions (see [Tagging](#tagging)) (stackable)                       |
 | -version          | WRTAG_VERSION          | version          | Print the version and exit                                                                                                 |
 
@@ -649,6 +663,14 @@ The subprocess addon is for running a user-provided program.
 The format of the addon config is `subproc <path> <args>...`, where `path` is the path to the program, or the program name itself if it’s in your `$PATH`. `args` are extra command line arguments to pass to the program. One of the `args` should be a special placeholder named `<files>`. This will be expanded to the paths to the files that were just processed by `wrtag`.
 
 For example, the addon `"subproc my-program a --b 'c d' <files>"` might call `my-program` with arguments `["a", "--b", "c d", "track 1.flac", "track 2.flac", "track 3.flac"]` after importing a release with 3 tracks.
+
+## Addon Subsonic update
+
+The `subsonicupdate` addon triggers a Subsonic library scan after a batch of releases is imported. The scan is sent once per batch (`move`, `copy`, `reflink`, `sync`, or each `wrtagweb` job), not once per release.
+
+Configure the server with the global `-subsonic-url`, `-subsonic-user`, `-subsonic-pass`, and `-subsonic-auth` options. The password can be plaintext or `enc:<hex>`. The addon takes no options: `-addon subsonicupdate`.
+
+Failures are logged as warnings and do not roll back an import that has already completed. The `wrtag subsonicupdate` command triggers a scan immediately and exits non-zero on failure.
 
 ## Addon Music descriptors
 

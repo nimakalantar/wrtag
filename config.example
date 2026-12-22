@@ -73,3 +73,12 @@
 #addon lyrics lrclib genius musixmatch
 #addon replaygain
 #addon subproc my-command args <files>
+#addon subsonicupdate
+
+# subsonic server settings, used by the subsonicupdate addon and command. the password can be plaintext or enc:<hex>
+# token auth is the default, use "password" auth for servers that do not support token auth
+
+#subsonic-url http://localhost:4040
+#subsonic-user admin
+#subsonic-pass secret
+#subsonic-auth token
