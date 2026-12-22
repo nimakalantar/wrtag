@@ -8,4 +8,5 @@ import (
 	_ "go.senan.xyz/wrtag/addon/musicdesc"
 	_ "go.senan.xyz/wrtag/addon/replaygain"
 	_ "go.senan.xyz/wrtag/addon/subproc"
+	_ "go.senan.xyz/wrtag/addon/subsonicupdate"
 )
