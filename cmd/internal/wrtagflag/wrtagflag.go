@@ -24,6 +24,7 @@ import (
 	"go.senan.xyz/wrtag/notifications"
 	"go.senan.xyz/wrtag/pathformat"
 	"go.senan.xyz/wrtag/researchlink"
+	"go.senan.xyz/wrtag/subsonic"
 	"golang.org/x/time/rate"
 
 	_ "go.senan.xyz/wrtag/addon/all"
@@ -73,7 +74,10 @@ func Config() *wrtag.Config {
 
 	flag.Var(&pathFormatParser{&cfg.PathFormat}, "path-format", "Path to root music directory including path format rules (see [Path format](#path-format))")
 
-	flag.Var(&addonsParser{&cfg.Addons}, "addon", "Define an addon for extra metadata writing (see [Addons](#addons)) (stackable)")
+	services := &addon.Services{
+		Subsonic: &cfg.SubsonicClient,
+	}
+	flag.Var(&addonsParser{addons: &cfg.Addons, services: services}, "addon", "Define an addon for extra metadata writing (see [Addons](#addons)) (stackable)")
 
 	cfg.KeepFiles = map[string]struct{}{}
 	flag.Var(&keepFileParser{cfg.KeepFiles}, "keep-file", "Define an extra file path or glob pattern to keep when moving/copying to root dir (stackable)")
@@ -99,6 +103,16 @@ func Config() *wrtag.Config {
 	flag.Var(&rateLimitParser{cfg.CoverArtArchiveClient.Limiter}, "caa-rate-limit", "CoverArtArchive rate limit duration")
 
 	cfg.CoverArtArchiveClient.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+
+	cfg.SubsonicClient = subsonic.Client{
+		BaseURL:    "http://localhost:4040",
+		Auth:       subsonic.AuthToken,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second},
+	}
+	flag.StringVar(&cfg.SubsonicClient.BaseURL, "subsonic-url", "http://localhost:4040", "Subsonic base URL")
+	flag.StringVar(&cfg.SubsonicClient.User, "subsonic-user", "", "Subsonic username")
+	flag.StringVar(&cfg.SubsonicClient.Password, "subsonic-pass", "", "Subsonic password, plaintext or enc:<hex>")
+	flag.Var(&subsonicAuthParser{&cfg.SubsonicClient.Auth}, "subsonic-auth", "Subsonic authentication mode, \"token\" or \"password\"")
 
 	cfg.CoverSources = []musicbrainz.CoverSource{musicbrainz.CoverSourceRelease, musicbrainz.CoverSourceReleaseGroup}
 	flag.Var(&coverSourceParser{sources: &cfg.CoverSources}, "cover-source", "Fetch cover art from the given source, \"release\" or \"release-group\", in order (stackable)")
@@ -147,6 +161,7 @@ var _ flag.Value = (*notificationsParser)(nil)
 var _ flag.Value = (*diffWeightsParser)(nil)
 var _ flag.Value = (*keepFileParser)(nil)
 var _ flag.Value = (*addonsParser)(nil)
+var _ flag.Value = (*subsonicAuthParser)(nil)
 
 type pathFormatParser struct{ *pathformat.Format }
 
@@ -317,7 +332,8 @@ func (kf *keepFileParser) String() string {
 }
 
 type addonsParser struct {
-	addons *[]addon.Addon
+	addons   *[]addon.Addon
+	services *addon.Services
 }
 
 func (a *addonsParser) Set(value string) error {
@@ -325,6 +341,11 @@ func (a *addonsParser) Set(value string) error {
 	addn, err := addon.New(name, rest)
 	if err != nil {
 		return fmt.Errorf("addon %q: %w", name, err)
+	}
+	if a.services != nil {
+		if c, ok := addn.(addon.Configurable); ok {
+			c.Configure(*a.services)
+		}
 	}
 	if err := addn.Check(); err != nil {
 		return fmt.Errorf("addon %q check failed: %w", name, err)
@@ -341,6 +362,25 @@ func (a addonsParser) String() string {
 		parts = append(parts, fmt.Sprint(a))
 	}
 	return strings.Join(parts, ", ")
+}
+
+type subsonicAuthParser struct{ *subsonic.AuthMode }
+
+func (sa subsonicAuthParser) Set(value string) error {
+	auth := subsonic.AuthMode(value)
+	switch auth {
+	case subsonic.AuthToken, subsonic.AuthPassword:
+		*sa.AuthMode = auth
+		return nil
+	default:
+		return fmt.Errorf("unknown subsonic auth mode %q", value)
+	}
+}
+func (sa subsonicAuthParser) String() string {
+	if sa.AuthMode == nil {
+		return ""
+	}
+	return string(*sa.AuthMode)
 }
 
 type coverSourceParser struct {

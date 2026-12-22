@@ -37,6 +37,7 @@ func init() {
 		fmt.Fprintf(flag.Output(), "Usage:\n")
 		fmt.Fprintf(flag.Output(), "  $ %s [<options>] move|copy|reflink [<operation options>] <path>\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "  $ %s [<options>] sync [<sync options>] <path>...\n", flag.Name())
+		fmt.Fprintf(flag.Output(), "  $ %s [<options>] subsonicupdate\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "\n")
 		fmt.Fprintf(flag.Output(), "Options:\n")
 		flag.PrintDefaults()
@@ -64,12 +65,17 @@ func main() {
 		return
 	}
 
-	if cfg.PathFormat.Root() == "" {
-		slog.Error("no path-format configured")
-		return
+	command := flag.Arg(0)
+	switch command {
+	case "subsonicupdate":
+	default:
+		if cfg.PathFormat.Root() == "" {
+			slog.Error("no path-format configured")
+			return
+		}
 	}
 
-	switch command, args := flag.Arg(0), flag.Args()[1:]; command {
+	switch command, args := command, flag.Args()[1:]; command {
 	case "move", "copy", "reflink":
 		flag := flag.NewFlagSet(command, flag.ExitOnError)
 		var (
@@ -111,6 +117,16 @@ func main() {
 			slog.Error("running", "command", command, "err", err)
 			return
 		}
+
+	case "subsonicupdate":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		if err := cfg.SubsonicClient.StartScan(ctx); err != nil {
+			slog.Error("running", "command", command, "err", err)
+			return
+		}
+		slog.InfoContext(ctx, "requested subsonic scan")
 
 	case "sync":
 		flag := flag.NewFlagSet(command, flag.ExitOnError)

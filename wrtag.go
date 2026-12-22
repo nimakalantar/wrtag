@@ -34,6 +34,7 @@ import (
 	"go.senan.xyz/wrtag/musicbrainz"
 	"go.senan.xyz/wrtag/originfile"
 	"go.senan.xyz/wrtag/pathformat"
+	"go.senan.xyz/wrtag/subsonic"
 	"go.senan.xyz/wrtag/tags"
 	"go.senan.xyz/wrtag/tags/normtag"
 )
@@ -91,6 +92,7 @@ type Config struct {
 	CoverUpgrade          CoverUpgrade
 	MaxCoverSize          int64
 	FileMode              os.FileMode
+	SubsonicClient        subsonic.Client
 }
 
 // CoverUpgrade defines when cover art is fetched from the Cover Art Archive.
