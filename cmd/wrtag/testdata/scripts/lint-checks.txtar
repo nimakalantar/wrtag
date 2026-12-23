@@ -27,6 +27,7 @@ stdout 'missing required tag MUSICBRAINZ_ALBUMID'
 stdout 'missing required tag MUSICBRAINZ_TRACKID'
 stdout 'missing required tag ARTIST'
 stdout 'unrecognised tag CUSTOM_TAG'
+! stdout 'expected path'
 
 ! exec wrtag lint
 stderr 'found findings at or above error severity'
@@ -36,6 +37,11 @@ exec wrtag lint -check orphan -fail-on error
 stdout 'orphan file'
 ! exec wrtag lint -check orphan -fail-on warning
 stderr 'found findings at or above warning severity'
+
+# path check is opt-in, and passes for the correctly placed release while
+# skipping the one without an mbid
+exec wrtag lint -check path -fail-on never
+! stdout .
 
 # ignore tags configured as kept or ignored are not reported as unrecognised
 exec wrtag -lint-ignore-tag CUSTOM_TAG lint -fail-on never

@@ -2,6 +2,8 @@ package fileutil_test
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -92,4 +94,41 @@ func TestWalkLeaves(t *testing.T) {
 	sort.Strings(act)
 	sort.Strings(exp)
 	require.Equal(t, exp, act)
+}
+
+func TestResolveSymlinks(t *testing.T) {
+	tmp := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "real", "sub"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "real", "sub", "file.txt"), []byte("x"), 0o644))
+	require.NoError(t, os.Symlink("real", filepath.Join(tmp, "link")))
+	realTmp, err := filepath.EvalSymlinks(tmp)
+	require.NoError(t, err)
+
+	// existing path through a symlinked directory
+	assert.Equal(t, filepath.Join(realTmp, "real", "sub", "file.txt"),
+		fileutil.ResolveSymlinks(filepath.Join(tmp, "link", "sub", "file.txt")))
+	// missing file suffix under a symlinked directory resolves the existing prefix
+	assert.Equal(t, filepath.Join(realTmp, "real", "sub", "missing.txt"),
+		fileutil.ResolveSymlinks(filepath.Join(tmp, "link", "sub", "missing.txt")))
+	// missing directory suffix resolves the existing prefix and keeps the rest
+	assert.Equal(t, filepath.Join(realTmp, "real", "missing", "deep", "file.flac"),
+		fileutil.ResolveSymlinks(filepath.Join(tmp, "link", "missing", "deep", "file.flac")))
+	// entirely missing paths resolve their existing prefix and keep the missing suffix
+	missing := filepath.Join(tmp, "nope", "file.flac")
+	assert.Equal(t, filepath.Join(realTmp, "nope", "file.flac"), fileutil.ResolveSymlinks(missing))
+	// already resolved path is unchanged
+	resolved := filepath.Join(realTmp, "real", "sub", "missing.txt")
+	assert.Equal(t, resolved, fileutil.ResolveSymlinks(resolved))
+
+	t.Run("relative paths", func(t *testing.T) {
+		t.Chdir(tmp)
+		assert.Equal(t, filepath.Join("real", "sub", "file.txt"),
+			fileutil.ResolveSymlinks(filepath.Join("link", "sub", "file.txt")))
+		assert.Equal(t, filepath.Join("real", "sub", "missing.txt"),
+			fileutil.ResolveSymlinks(filepath.Join("link", "sub", "missing.txt")))
+		assert.Equal(t, filepath.Join("real", "missing", "deep", "file.flac"),
+			fileutil.ResolveSymlinks(filepath.Join("link", "missing", "deep", "file.flac")))
+		assert.Equal(t, filepath.Join("nope", "file.flac"),
+			fileutil.ResolveSymlinks(filepath.Join("nope", "file.flac")))
+	})
 }

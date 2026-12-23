@@ -64,6 +64,10 @@ func TestDefaultChecks(t *testing.T) {
 	assert.Equal(t, checks.NameTags, selected[0].Name())
 	assert.Equal(t, checks.NameOrphan, selected[1].Name())
 
+	selected, err = checks.Select(available, []string{checks.NamePath})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	assert.Equal(t, checks.NamePath, selected[0].Name())
 }
 
 func TestParseSeverityAndThreshold(t *testing.T) {

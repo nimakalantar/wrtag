@@ -56,10 +56,17 @@ func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error
 		KeepTags:   cfg.TagConfig.Keep,
 		IgnoreTags: cfg.LintIgnoreTags,
 		KeepFiles:  cfg.KeepFiles,
+		PathFormat: &cfg.PathFormat,
+		Releases:   &cfg.MusicBrainzClient,
 	})
 	selected, err := checks.Select(available, names)
 	if err != nil {
 		return fmt.Errorf("select checks: %w", err)
+	}
+	for _, c := range selected {
+		if c.Name() == checks.NamePath && cfg.PathFormat.Root() == "" {
+			return errors.New("path check requires -path-format")
+		}
 	}
 
 	var dirs []string
