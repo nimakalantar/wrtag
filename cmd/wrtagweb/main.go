@@ -73,6 +73,7 @@ func main() {
 		numWorkers          = flag.Int("web-num-workers", max(runtime.NumCPU()/4, 1), "Number of directories to process concurrently")
 	)
 	wrtagflag.Parse()
+	wrtagflag.Configure(cfg)
 
 	if cfg.PathFormat.Root() == "" {
 		slog.Error("no path-format configured")

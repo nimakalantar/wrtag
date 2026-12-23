@@ -68,12 +68,30 @@ func Parse() {
 	}
 }
 
+// Configure applies parsed global settings to cfg and its addons after flags
+// have been parsed. Call it after Parse and before using cfg.
+func Configure(cfg *wrtag.Config) {
+	cfg.MusicBrainzUserClient.BaseURL = cfg.MusicBrainzClient.BaseURL
+	cfg.MusicBrainzUserClient.HTTPClient = cfg.MusicBrainzClient.HTTPClient
+	cfg.MusicBrainzUserClient.Limiter = cfg.MusicBrainzClient.Limiter
+
+	services := addon.Services{
+		MusicBrainz:           &cfg.MusicBrainzUserClient,
+		MusicBrainzCollection: cfg.MusicBrainzCollection,
+	}
+	for _, addn := range cfg.Addons {
+		if c, ok := addn.(addon.Configurable); ok {
+			c.Configure(services)
+		}
+	}
+}
+
 func Config() *wrtag.Config {
 	var cfg wrtag.Config
 
 	flag.Var(&pathFormatParser{&cfg.PathFormat}, "path-format", "Path to root music directory including path format rules (see [Path format](#path-format))")
 
-	flag.Var(&addonsParser{&cfg.Addons}, "addon", "Define an addon for extra metadata writing (see [Addons](#addons)) (stackable)")
+	flag.Var(&addonsParser{addons: &cfg.Addons}, "addon", "Define an addon for extra metadata writing (see [Addons](#addons)) (stackable)")
 
 	cfg.KeepFiles = map[string]struct{}{}
 	flag.Var(&keepFileParser{cfg.KeepFiles}, "keep-file", "Define an extra file path or glob pattern to keep when moving/copying to root dir (stackable)")
@@ -92,6 +110,10 @@ func Config() *wrtag.Config {
 	flag.Var(&rateLimitParser{cfg.MusicBrainzClient.Limiter}, "mb-rate-limit", "MusicBrainz rate limit duration")
 
 	cfg.MusicBrainzClient.HTTPClient = &http.Client{Timeout: 60 * time.Second}
+
+	flag.StringVar(&cfg.MusicBrainzUserClient.Username, "mb-user", "", "MusicBrainz username for collection updates")
+	flag.StringVar(&cfg.MusicBrainzUserClient.Password, "mb-pass", "", "MusicBrainz password for collection updates")
+	flag.Var(&uuidParser{value: &cfg.MusicBrainzCollection}, "mb-collection", "MusicBrainz release collection UUID (default first release collection on the account)")
 
 	flag.StringVar(&cfg.CoverArtArchiveClient.BaseURL, "caa-base-url", `https://coverartarchive.org/`, "CoverArtArchive base URL")
 
@@ -147,6 +169,7 @@ var _ flag.Value = (*notificationsParser)(nil)
 var _ flag.Value = (*diffWeightsParser)(nil)
 var _ flag.Value = (*keepFileParser)(nil)
 var _ flag.Value = (*addonsParser)(nil)
+var _ flag.Value = (*uuidParser)(nil)
 
 type pathFormatParser struct{ *pathformat.Format }
 
@@ -341,6 +364,27 @@ func (a addonsParser) String() string {
 		parts = append(parts, fmt.Sprint(a))
 	}
 	return strings.Join(parts, ", ")
+}
+
+type uuidParser struct{ value *string }
+
+func (u uuidParser) Set(value string) error {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		*u.value = ""
+		return nil
+	}
+	if !musicbrainz.IsUUID(value) {
+		return fmt.Errorf("invalid UUID %q", value)
+	}
+	*u.value = value
+	return nil
+}
+func (u uuidParser) String() string {
+	if u.value == nil {
+		return ""
+	}
+	return *u.value
 }
 
 type coverSourceParser struct {
