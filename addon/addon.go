@@ -2,9 +2,11 @@ package addon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.senan.xyz/wrtag/musicbrainz"
+	"go.senan.xyz/wrtag/subsonic"
 )
 
 type Addon interface {
@@ -59,16 +61,21 @@ type CandidateProvider interface {
 	CandidateReleases(ctx context.Context, release *Release, query musicbrainz.ReleaseQuery, mbClient *musicbrainz.MBClient) ([]Candidate, error)
 }
 
-// Config holds global service settings shared with addons.
-type Config struct {
-	AcoustIDAPIKey     string
-	AcoustIDUserAPIKey string
+// Services contains global service configuration shared with addons. The
+// pointer fields refer to the active config, which is populated from flags
+// before addons run.
+type Services struct {
+	AcoustIDAPIKey        string
+	AcoustIDUserAPIKey    string
+	Subsonic              *subsonic.Client
+	MusicBrainz           *musicbrainz.UserClient
+	MusicBrainzCollection *string
 }
 
-// Configurable is an optional interface implemented by addons that use global
-// service settings.
+// Configurable is an optional interface implemented by addons that need
+// global service configuration.
 type Configurable interface {
-	Configure(config Config)
+	Configure(Services)
 }
 
 var registry = map[string]func(conf string) (Addon, error){}
@@ -88,4 +95,25 @@ func New(name, conf string) (Addon, error) {
 		return nil, fmt.Errorf("addon %q not found", name)
 	}
 	return newAddon(conf)
+}
+
+// Flusher is an optional interface implemented by addons that defer work until
+// a batch of releases has been imported.
+type Flusher interface {
+	Flush(ctx context.Context) error
+}
+
+// FlushAll runs Flush on each addon that implements Flusher.
+func FlushAll(ctx context.Context, addons []Addon) error {
+	var errs []error
+	for _, addn := range addons {
+		flusher, ok := addn.(Flusher)
+		if !ok {
+			continue
+		}
+		if err := flusher.Flush(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

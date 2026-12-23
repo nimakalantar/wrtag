@@ -242,7 +242,7 @@ func TestProcessReleaseContextSubmitsUnknownFingerprint(t *testing.T) {
 
 	chroma, err := NewChromaAddon("submit")
 	require.NoError(t, err)
-	chroma.Configure(addon.Config{AcoustIDAPIKey: "app-key", AcoustIDUserAPIKey: "user-key"})
+	chroma.Configure(addon.Services{AcoustIDAPIKey: "app-key", AcoustIDUserAPIKey: "user-key"})
 	chroma.client.BaseURL = acoustidServer.URL
 	chroma.client.HTTPClient = acoustidServer.Client()
 	chroma.client.Limiter = rate.NewLimiter(rate.Inf, 1)
@@ -292,7 +292,7 @@ func newTestChromaAddon(t *testing.T, acoustidServer, mbServer *httptest.Server)
 
 	chroma, err := NewChromaAddon("")
 	require.NoError(t, err)
-	chroma.Configure(addon.Config{AcoustIDAPIKey: "test-key", AcoustIDUserAPIKey: "test-user-key"})
+	chroma.Configure(addon.Services{AcoustIDAPIKey: "test-key", AcoustIDUserAPIKey: "test-user-key"})
 	chroma.client.BaseURL = acoustidServer.URL
 	chroma.client.HTTPClient = acoustidServer.Client()
 	chroma.client.Limiter = rate.NewLimiter(rate.Inf, 1)

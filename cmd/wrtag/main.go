@@ -23,6 +23,7 @@ import (
 	"go.senan.xyz/table"
 
 	"go.senan.xyz/wrtag"
+	"go.senan.xyz/wrtag/addon"
 	"go.senan.xyz/wrtag/cmd/internal/wrtagflag"
 	"go.senan.xyz/wrtag/cmd/internal/wrtaglog"
 	"go.senan.xyz/wrtag/fileutil"
@@ -37,6 +38,8 @@ func init() {
 		fmt.Fprintf(flag.Output(), "  $ %s [<options>] move|copy|reflink [<operation options>] <path>\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "  $ %s [<options>] sync [<sync options>] <path>...\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "  $ %s [<options>] lint [<lint options>] [<path>...]\n", flag.Name())
+		fmt.Fprintf(flag.Output(), "  $ %s [<options>] subsonicupdate\n", flag.Name())
+		fmt.Fprintf(flag.Output(), "  $ %s [<options>] mbupdate [<mbupdate options>] [<path>...]\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "\n")
 		fmt.Fprintf(flag.Output(), "Options:\n")
 		flag.PrintDefaults()
@@ -47,6 +50,7 @@ func init() {
 		fmt.Fprintf(flag.Output(), "  $ %s reflink -h\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "  $ %s sync -h\n", flag.Name())
 		fmt.Fprintf(flag.Output(), "  $ %s lint -h\n", flag.Name())
+		fmt.Fprintf(flag.Output(), "  $ %s mbupdate -h\n", flag.Name())
 	}
 }
 
@@ -58,19 +62,24 @@ func main() {
 		notifs              = wrtagflag.Notifications()
 		researchLinkQuerier = wrtagflag.ResearchLinks()
 	)
-	wrtagflag.Parse()
+	wrtagflag.Parse(cfg)
 
 	if flag.NArg() == 0 {
 		slog.Error("no command provided")
 		return
 	}
 
-	if cfg.PathFormat.Root() == "" {
-		slog.Error("no path-format configured")
-		return
+	command := flag.Arg(0)
+	switch command {
+	case "subsonicupdate":
+	default:
+		if cfg.PathFormat.Root() == "" {
+			slog.Error("no path-format configured")
+			return
+		}
 	}
 
-	switch command, args := flag.Arg(0), flag.Args()[1:]; command {
+	switch command, args := command, flag.Args()[1:]; command {
 	case "move", "copy", "reflink":
 		flag := flag.NewFlagSet(command, flag.ExitOnError)
 		var (
@@ -118,6 +127,47 @@ func main() {
 		defer cancel()
 
 		if err := runLintCommand(ctx, cfg, args); err != nil {
+			slog.Error("running", "command", command, "err", err)
+			return
+		}
+
+	case "subsonicupdate":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		if err := cfg.SubsonicClient.StartScan(ctx); err != nil {
+			slog.Error("running", "command", command, "err", err)
+			return
+		}
+		slog.InfoContext(ctx, "requested subsonic scan")
+
+	case "mbupdate":
+		flag := flag.NewFlagSet(command, flag.ExitOnError)
+		var (
+			remove = flag.Bool("remove", false, "Remove collection releases that are not in the library")
+			dryRun = flag.Bool("dry-run", false, "Show collection changes without applying them")
+		)
+		flag.Parse(args)
+
+		var dirs []string
+		if args := flag.Args(); len(args) > 0 {
+			dirs = append(dirs, args...)
+		} else if root := cfg.PathFormat.Root(); root != "" {
+			dirs = append(dirs, root)
+		}
+		for i := range dirs {
+			var err error
+			dirs[i], err = filepath.Abs(dirs[i])
+			if err != nil {
+				slog.Error("making path abs", "err", err)
+				return
+			}
+		}
+
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		if err := runMBUpdate(ctx, cfg, dirs, *remove, *dryRun); err != nil {
 			slog.Error("running", "command", command, "err", err)
 			return
 		}
@@ -183,6 +233,8 @@ func runOperation(
 	ctx context.Context, cfg *wrtag.Config, researchLinks *researchlink.Builder,
 	op wrtag.FileSystemOperation, srcDir string, cond wrtag.ImportCondition, useMBID string,
 ) error {
+	defer flushAddons(ctx, cfg.Addons)
+
 	r, searchErr := wrtag.ProcessDir(ctx, cfg, op, srcDir, cond, useMBID)
 	if searchErr != nil && !wrtag.IsNonFatalError(searchErr) {
 		return fmt.Errorf("processing: %w", searchErr)
@@ -258,7 +310,15 @@ func runSync(ctx context.Context, cfg *wrtag.Config, stats *syncStats, dirs []st
 
 	wg.Wait()
 
+	flushAddons(ctx, cfg.Addons)
+
 	return nil
+}
+
+func flushAddons(ctx context.Context, addons []addon.Addon) {
+	if err := addon.FlushAll(ctx, addons); err != nil {
+		slog.WarnContext(ctx, "flush addons", "err", err)
+	}
 }
 
 type syncStats struct {

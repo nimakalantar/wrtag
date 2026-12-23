@@ -35,6 +35,7 @@ import (
 	"go.senan.xyz/wrtag/musicbrainz"
 	"go.senan.xyz/wrtag/originfile"
 	"go.senan.xyz/wrtag/pathformat"
+	"go.senan.xyz/wrtag/subsonic"
 	"go.senan.xyz/wrtag/tags"
 	"go.senan.xyz/wrtag/tags/normtag"
 )
@@ -81,6 +82,8 @@ const (
 // Config contains configuration options for processing music directories.
 type Config struct {
 	MusicBrainzClient     musicbrainz.MBClient
+	MusicBrainzUserClient musicbrainz.UserClient
+	MusicBrainzCollection string
 	CoverArtArchiveClient musicbrainz.CAAClient
 	PathFormat            pathformat.Format
 	DiffWeights           DiffWeights
@@ -94,15 +97,19 @@ type Config struct {
 	CoverUpgrade          CoverUpgrade
 	MaxCoverSize          int64
 	FileMode              os.FileMode
+	SubsonicClient        subsonic.Client
 	AcoustIDAPIKey        string
 	AcoustIDUserAPIKey    string
 }
 
 // ConfigureAddons applies global service settings to any configurable addons.
 func (cfg *Config) ConfigureAddons() {
-	conf := addon.Config{
-		AcoustIDAPIKey:     cfg.AcoustIDAPIKey,
-		AcoustIDUserAPIKey: cfg.AcoustIDUserAPIKey,
+	conf := addon.Services{
+		AcoustIDAPIKey:        cfg.AcoustIDAPIKey,
+		AcoustIDUserAPIKey:    cfg.AcoustIDUserAPIKey,
+		Subsonic:              &cfg.SubsonicClient,
+		MusicBrainz:           &cfg.MusicBrainzUserClient,
+		MusicBrainzCollection: &cfg.MusicBrainzCollection,
 	}
 	for _, addn := range cfg.Addons {
 		if configurable, ok := addn.(addon.Configurable); ok {

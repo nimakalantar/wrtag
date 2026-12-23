@@ -78,9 +78,9 @@ func (c *ChromaAddon) Check() error {
 	return chromaprint.Check()
 }
 
-func (c *ChromaAddon) Configure(config addon.Config) {
-	c.client.APIKey = config.AcoustIDAPIKey
-	c.client.UserAPIKey = config.AcoustIDUserAPIKey
+func (c *ChromaAddon) Configure(services addon.Services) {
+	c.client.APIKey = services.AcoustIDAPIKey
+	c.client.UserAPIKey = services.AcoustIDUserAPIKey
 }
 
 func (c *ChromaAddon) String() string {

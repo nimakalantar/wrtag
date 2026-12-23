@@ -1,0 +1,25 @@
+env WRTAG_SUBSONIC_URL='file:///testdata/responses/subsonic'
+env WRTAG_SUBSONIC_USER=alice
+env WRTAG_SUBSONIC_PASS=secret
+
+# works without a path-format configured
+! stderr 'no path-format configured'
+exec wrtag subsonicupdate
+stderr 'requested subsonic scan'
+! stderr 'no path-format configured'
+
+exec wrtag -config
+stdout '(?s)subsonic-auth.*token'
+stdout '(?s)subsonic-url.*file:///testdata/responses/subsonic'
+stdout '(?s)subsonic-user.*alice'
+
+env WRTAG_SUBSONIC_AUTH=password
+exec wrtag subsonicupdate
+stderr 'requested subsonic scan'
+
+! exec wrtag -subsonic-auth bogus subsonicupdate
+stderr 'unknown subsonic auth mode'
+
+env WRTAG_SUBSONIC_PASS=
+! exec wrtag subsonicupdate
+stderr 'no subsonic password provided'
