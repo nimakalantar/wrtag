@@ -94,6 +94,21 @@ type Config struct {
 	CoverUpgrade          CoverUpgrade
 	MaxCoverSize          int64
 	FileMode              os.FileMode
+	AcoustIDAPIKey        string
+	AcoustIDUserAPIKey    string
+}
+
+// ConfigureAddons applies global service settings to any configurable addons.
+func (cfg *Config) ConfigureAddons() {
+	conf := addon.Config{
+		AcoustIDAPIKey:     cfg.AcoustIDAPIKey,
+		AcoustIDUserAPIKey: cfg.AcoustIDUserAPIKey,
+	}
+	for _, addn := range cfg.Addons {
+		if configurable, ok := addn.(addon.Configurable); ok {
+			configurable.Configure(conf)
+		}
+	}
 }
 
 // CoverUpgrade defines when cover art is fetched from the Cover Art Archive.
@@ -128,12 +143,51 @@ func ProcessDir(
 		srcDir = dir
 	}
 
-	cover, originFile, pathTags, err := ReadReleaseDir(srcDir)
+	cover, originFile, pathTags, err := readReleaseDir(srcDir)
 	if err != nil {
 		return nil, fmt.Errorf("read dir: %w", err)
 	}
-	if len(pathTags) == 0 {
-		return nil, ErrNoTracks
+
+	releaseCtx := addon.Release{
+		Dir:    srcDir,
+		Tracks: make([]addon.Track, 0, len(pathTags)),
+	}
+	for _, pt := range pathTags {
+		releaseCtx.Tracks = append(releaseCtx.Tracks, addon.Track{
+			SourcePath: pt.Path,
+			Tags:       pt.Tags,
+		})
+	}
+
+	for _, addn := range cfg.Addons {
+		enricher, ok := addn.(addon.MatchEnricher)
+		if !ok {
+			continue
+		}
+		if err := enricher.EnrichRelease(ctx, &releaseCtx); err != nil {
+			return nil, fmt.Errorf("enrich release: %w", err)
+		}
+	}
+	if len(releaseCtx.Tracks) != len(pathTags) {
+		return nil, fmt.Errorf("enrich release: track count changed from %d to %d", len(pathTags), len(releaseCtx.Tracks))
+	}
+	for i := range pathTags {
+		pathTags[i] = PathTags{
+			Path: releaseCtx.Tracks[i].SourcePath,
+			Tags: releaseCtx.Tracks[i].Tags,
+		}
+	}
+
+	if err := validateReleaseDirSortable(pathTags); err != nil {
+		return nil, fmt.Errorf("read dir: %w", err)
+	}
+	sortReleaseDir(pathTags)
+
+	// Keep the release context aligned with the sorted tracks.
+	for i := range pathTags {
+		releaseCtx.Tracks[i].SourcePath = pathTags[i].Path
+		releaseCtx.Tracks[i].DestPath = ""
+		releaseCtx.Tracks[i].Tags = pathTags[i].Tags
 	}
 
 	searchTags := pathTags[0].Tags
@@ -163,24 +217,56 @@ func ProcessDir(
 		}
 	}
 
-	release, err := cfg.MusicBrainzClient.SearchRelease(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("search musicbrainz: %w", err)
+	var candidates []addon.Candidate
+	searchRelease, searchErr := cfg.MusicBrainzClient.SearchRelease(ctx, query)
+	if searchErr == nil && searchRelease != nil {
+		candidates = append(candidates, addon.Candidate{Release: searchRelease})
+	} else if searchErr != nil && !errors.Is(searchErr, musicbrainz.ErrNoResults) {
+		return nil, fmt.Errorf("search musicbrainz: %w", searchErr)
 	}
 
-	releaseTracks := releaseTracks(release.Media)
+	for _, addn := range cfg.Addons {
+		provider, ok := addn.(addon.CandidateProvider)
+		if !ok {
+			continue
+		}
+		more, err := provider.CandidateReleases(ctx, &releaseCtx, query, &cfg.MusicBrainzClient)
+		if err != nil {
+			slog.WarnContext(ctx, "candidate provider failed", "err", err)
+			continue
+		}
+		candidates = append(candidates, more...)
+	}
+	candidates = mergeCandidates(candidates)
+	if len(candidates) == 0 {
+		if searchErr != nil {
+			return nil, fmt.Errorf("search musicbrainz: %w", searchErr)
+		}
+		return nil, fmt.Errorf("search musicbrainz: %w", musicbrainz.ErrNoResults)
+	}
 
+	tagsOnly := mapFunc(pathTags, func(_ int, pt PathTags) map[string][]string { return pt.Tags })
+	var release *musicbrainz.Release
+	var selectedTracks []releaseTrack
 	var score float64
 	var diff []Diff
-	{
-		tagsOnly := mapFunc(pathTags, func(_ int, pt PathTags) map[string][]string { return pt.Tags })
-		tracksOnly := mapFunc(releaseTracks, func(_ int, tm releaseTrack) musicbrainz.Track { return tm.track })
-
-		score, diff = DiffRelease(cfg.DiffWeights, release, tracksOnly, tagsOnly)
+	for _, candidate := range candidates {
+		if candidate.Release == nil {
+			continue
+		}
+		candidateTracks := releaseTracks(candidate.Release.Media)
+		tracksOnly := mapFunc(candidateTracks, func(_ int, tm releaseTrack) musicbrainz.Track { return tm.track })
+		candidateScore, candidateDiff := diffRelease(cfg.DiffWeights, candidate.Release, tracksOnly, tagsOnly, candidate.TrackRecordingIDs)
+		if release == nil || candidateScore > score {
+			release, selectedTracks, score, diff = candidate.Release, candidateTracks, candidateScore, candidateDiff
+		}
+	}
+	if release == nil {
+		return nil, fmt.Errorf("search musicbrainz: %w", musicbrainz.ErrNoResults)
 	}
 
-	if len(pathTags) != len(releaseTracks) {
-		return &SearchResult{release, query, 0, "", diff, originFile}, fmt.Errorf("%w: %d remote / %d local", ErrTrackCountMismatch, len(releaseTracks), len(pathTags))
+	if len(pathTags) != len(selectedTracks) {
+		return &SearchResult{release, query, 0, "", diff, originFile}, fmt.Errorf("%w: %d remote / %d local", ErrTrackCountMismatch, len(selectedTracks), len(pathTags))
 	}
 
 	var shouldImport bool
@@ -230,7 +316,7 @@ func ProcessDir(
 	// calculate new paths, rebasing to the resolved destDir if symlinks were involved
 	destPaths := make([]string, 0, len(pathTags))
 	for i, pt := range pathTags {
-		trackMedia := releaseTracks[i]
+		trackMedia := selectedTracks[i]
 		destPath, err := cfg.PathFormat.Execute(*release, trackMedia.media, trackMedia.track, strings.ToLower(filepath.Ext(pt.Path)))
 		if err != nil {
 			return nil, fmt.Errorf("create path: %w", err)
@@ -280,11 +366,12 @@ func ProcessDir(
 
 	// move/copy and tag
 	for i := range pathTags {
-		pt, rt, destPath := pathTags[i], releaseTracks[i], destPaths[i]
+		pt, rt, destPath := pathTags[i], selectedTracks[i], destPaths[i]
 
 		if err := op.ProcessPath(ctx, dc, pt.Path, destPath, cfg.FileMode); err != nil {
 			return nil, fmt.Errorf("process path %q: %w", filepath.Base(pt.Path), err)
 		}
+		releaseCtx.Tracks[i].DestPath = destPath
 
 		var destTags = map[string][]string{}
 		WriteRelease(destTags, release, labelInfo, genres, &rt.media, &rt.track)
@@ -329,8 +416,14 @@ func ProcessDir(
 
 	// process addons with new files
 	if op.CanModifyDest() {
-		for _, addon := range cfg.Addons {
-			if err := addon.ProcessRelease(ctx, destCover, destPaths); err != nil {
+		for _, addn := range cfg.Addons {
+			var err error
+			if cp, ok := addn.(addon.ContextProcessor); ok {
+				err = cp.ProcessReleaseContext(ctx, &releaseCtx, destCover)
+			} else {
+				err = addn.ProcessRelease(ctx, destCover, destPaths)
+			}
+			if err != nil {
 				return nil, fmt.Errorf("process addon: %w", err)
 			}
 		}
@@ -427,6 +520,18 @@ type PathTags struct {
 // It returns the path to the cover image (if found), the parsed origin file (if found), and a slice of PathTags for
 // each audio file. Files are sorted by disc number, directory, track number, and finally path.
 func ReadReleaseDir(dirPath string) (string, *originfile.OriginFile, []PathTags, error) {
+	cover, originFile, pathTags, err := readReleaseDir(dirPath)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if err := validateReleaseDirSortable(pathTags); err != nil {
+		return "", nil, nil, err
+	}
+	sortReleaseDir(pathTags)
+	return cover, originFile, pathTags, nil
+}
+
+func readReleaseDir(dirPath string) (string, *originfile.OriginFile, []PathTags, error) {
 	mainPaths, err := fileutil.GlobDir(dirPath, "*")
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("glob dir: %w", err)
@@ -482,23 +587,31 @@ func ReadReleaseDir(dirPath string) (string, *originfile.OriginFile, []PathTags,
 		}
 	}
 
-	if len(pathTags) >= 2 {
-		// validate that we have track numbers, or track numbers in filenames to sort on. if we don't any
-		// then releases that consist only of untitled tracks may get mixed up
-		var haveNum, havePath = true, true
-		for _, pt := range pathTags {
-			if haveNum && normtag.Get(pt.Tags, normtag.TrackNumber) == "" {
-				haveNum = false
-			}
-			if havePath && !strings.ContainsFunc(filepath.Base(pt.Path), func(r rune) bool { return '0' <= r && r <= '9' }) {
-				havePath = false
-			}
-		}
-		if !haveNum && !havePath {
-			return "", nil, nil, fmt.Errorf("no track numbers or numbers in filenames present: %w", ErrNotSortable)
-		}
+	return cover, originFile, pathTags, nil
+}
+
+func validateReleaseDirSortable(pathTags []PathTags) error {
+	if len(pathTags) < 2 {
+		return nil
 	}
 
+	var haveNum, havePath = true, true
+	for _, pt := range pathTags {
+		if haveNum && normtag.Get(pt.Tags, normtag.TrackNumber) == "" {
+			haveNum = false
+		}
+		if havePath && !strings.ContainsFunc(filepath.Base(pt.Path), func(r rune) bool { return '0' <= r && r <= '9' }) {
+			havePath = false
+		}
+	}
+	if !haveNum && !havePath {
+		return fmt.Errorf("no track numbers or numbers in filenames present: %w", ErrNotSortable)
+	}
+
+	return nil
+}
+
+func sortReleaseDir(pathTags []PathTags) {
 	slices.SortFunc(pathTags, func(a, b PathTags) int {
 		return cmp.Or(
 			natcmp.Compare(normtag.Get(a.Tags, normtag.DiscNumber), normtag.Get(b.Tags, normtag.DiscNumber)),   // disc numbers like "1", "2", "disc 1", "disc 10"
@@ -507,8 +620,6 @@ func ReadReleaseDir(dirPath string) (string, *originfile.OriginFile, []PathTags,
 			natcmp.Compare(a.Path, b.Path), // fallback to paths
 		)
 	})
-
-	return cover, originFile, pathTags, nil
 }
 
 // DestDir generates the destination directory path for a release based on the given path format.
@@ -743,6 +854,84 @@ func DiffRelease(weights DiffWeights, release *musicbrainz.Release, tracks []mus
 	}
 
 	return score, diffs
+}
+
+const recordingIDWeight = 10
+
+// diffRelease scores a release like DiffRelease, and when track recording IDs are
+// available from a candidate provider, blends the fraction of matched recording
+// IDs in at recordingIDWeight.
+func diffRelease(
+	weights DiffWeights, release *musicbrainz.Release, tracks []musicbrainz.Track,
+	tagFiles []map[string][]string, trackRecordingIDs [][]string,
+) (float64, []Diff) {
+	score, diffs := DiffRelease(weights, release, tracks, tagFiles)
+
+	var compared, matched int
+	for i := range tracks {
+		if i >= len(trackRecordingIDs) {
+			break
+		}
+		recordingIDs, recordingID := trackRecordingIDs[i], tracks[i].Recording.ID
+		if len(recordingIDs) == 0 || recordingID == "" {
+			continue
+		}
+		compared++
+		if slices.Contains(recordingIDs, recordingID) {
+			matched++
+		}
+	}
+	if compared == 0 {
+		return score, diffs
+	}
+
+	idScore := 100 * float64(matched) / float64(compared)
+	score = (score + idScore*recordingIDWeight) / (1 + recordingIDWeight)
+	return score, diffs
+}
+
+// mergeCandidates deduplicates candidates by release ID and merges their track recording IDs.
+func mergeCandidates(candidates []addon.Candidate) []addon.Candidate {
+	var merged []addon.Candidate
+	var byRelease = map[string]int{}
+	for _, candidate := range candidates {
+		if candidate.Release == nil {
+			continue
+		}
+		if i, ok := byRelease[candidate.Release.ID]; ok {
+			merged[i].TrackRecordingIDs = mergeTrackRecordingIDs(merged[i].TrackRecordingIDs, candidate.TrackRecordingIDs)
+			continue
+		}
+		byRelease[candidate.Release.ID] = len(merged)
+		merged = append(merged, candidate)
+	}
+	return merged
+}
+
+func mergeTrackRecordingIDs(a, b [][]string) [][]string {
+	if len(b) == 0 {
+		return a
+	}
+	if len(a) == 0 {
+		return b
+	}
+
+	merged := make([][]string, max(len(a), len(b)))
+	for i := range merged {
+		var ids []string
+		if i < len(a) {
+			ids = append(ids, a[i]...)
+		}
+		if i < len(b) {
+			for _, id := range b[i] {
+				if !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+		merged[i] = ids
+	}
+	return merged
 }
 
 var (
