@@ -28,6 +28,7 @@ To describe the general workflow:
    - [Tool `wrtag`](#tool-wrtag)
      - [Importing new music](#importing-new-music)
      - [Re-tagging already imported music](#re-tagging-already-imported-music)
+     - [Linting your library](#linting-your-library)
      - [Available operations](#available-operations)
    - [Tool `wrtagweb`](#tool-wrtagweb)
      - [API](#api)
@@ -138,6 +139,24 @@ $ wrtag sync "/my/music/Tame Impala"  # find all releases in "Tame Impala/" and 
 $ wrtag sync -age-older 24h           # find all releases older than 1 day and re-tag
 $ wrtag sync -num-workers 16          # process a maximum of 16 releases at a time
 ```
+
+### Linting your library
+
+The `lint` subcommand walks your library (rooted in `path-format`, or the supplied paths) and runs diagnostic checks without modifying any files. Findings are printed in a human-readable format, or as JSON with `-json` or JSON lines with `-jsonl`.
+
+```console
+$ wrtag lint                          # walk the library with the default checks
+$ wrtag lint "/my/music/Tame Impala"  # lint only releases under a path
+$ wrtag lint -check orphan            # run specific checks, comma-separated
+$ wrtag lint -json                    # print findings as a JSON array
+$ wrtag lint -jsonl                   # print one JSON finding per line
+$ wrtag lint -fail-on warning         # exit non-zero on warnings or errors (default error)
+$ wrtag lint -fail-on never           # always exit zero unless the command itself fails
+```
+
+Default checks are `orphan` (non-audio, non-cover files not matching `keep-file` patterns). Release directories are discovered the same way as `wrtag sync`, including multi-disc releases with disc subdirectories; linting an explicit disc directory checks the whole release. Errors reading a release or track are reported as `read` findings and linting continues with the rest of the library.
+
+`wrtag lint` is read-only and exits non-zero when it finds a finding at or above the `-fail-on` severity. Use `wrtag sync` to fix tags and paths.
 
 ### Available operations
 
