@@ -16,7 +16,7 @@ import (
 func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error {
 	flag := flag.NewFlagSet("lint", flag.ExitOnError)
 	var (
-		checkNames = flag.String("check", "", "Comma-separated list of checks to run (default orphan)")
+		checkNames = flag.String("check", "", "Comma-separated list of checks to run (default tags,orphan)")
 		jsonOut    = flag.Bool("json", false, "Output findings as JSON")
 		jsonlOut   = flag.Bool("jsonl", false, "Output findings as JSON lines")
 		failOn     = flag.String("fail-on", string(checks.SeverityError), "Exit non-zero on findings at or above this severity: info, warning, error, or never")
@@ -53,7 +53,9 @@ func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error
 	}
 
 	available := checks.BuiltinChecks(checks.BuiltinOptions{
-		KeepFiles: cfg.KeepFiles,
+		KeepTags:   cfg.TagConfig.Keep,
+		IgnoreTags: cfg.LintIgnoreTags,
+		KeepFiles:  cfg.KeepFiles,
 	})
 	selected, err := checks.Select(available, names)
 	if err != nil {

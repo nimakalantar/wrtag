@@ -56,12 +56,14 @@ func TestSelect(t *testing.T) {
 func TestDefaultChecks(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{checks.NameOrphan}, checks.DefaultCheckNames())
+	assert.Equal(t, []string{checks.NameTags, checks.NameOrphan}, checks.DefaultCheckNames())
 	available := checks.BuiltinChecks(checks.BuiltinOptions{})
 	selected, err := checks.Select(available, checks.DefaultCheckNames())
 	require.NoError(t, err)
-	require.Len(t, selected, 1)
-	assert.Equal(t, checks.NameOrphan, selected[0].Name())
+	require.Len(t, selected, 2)
+	assert.Equal(t, checks.NameTags, selected[0].Name())
+	assert.Equal(t, checks.NameOrphan, selected[1].Name())
+
 }
 
 func TestParseSeverityAndThreshold(t *testing.T) {
@@ -332,10 +334,8 @@ func TestRunReadErrorContinues(t *testing.T) {
 	require.NoError(t, os.WriteFile(goodPath, flac, 0o644))
 	badPath := filepath.Join(releaseDir, "02 Bad.flac")
 	require.NoError(t, os.WriteFile(badPath, []byte("not a flac"), 0o644))
-	strayPath := filepath.Join(releaseDir, "stray.txt")
-	require.NoError(t, os.WriteFile(strayPath, []byte("stray"), 0o644))
 
-	selected := []checks.Check{checks.NewOrphanCheck(nil)}
+	selected := []checks.Check{checks.NewTagsCheck(nil, nil)}
 	findings, err := checks.Run(context.Background(), selected, root, nil)
 	require.NoError(t, err)
 
@@ -344,7 +344,7 @@ func TestRunReadErrorContinues(t *testing.T) {
 		got = append(got, f.Check+"|"+string(f.Severity)+"|"+filepath.Base(f.Path))
 	}
 	assert.Contains(t, got, "read|error|release")
-	assert.Contains(t, got, "orphan|warning|stray.txt")
+	assert.Contains(t, got, "tags|error|01 Good.flac")
 	for _, f := range findings {
 		if f.Check == checks.NameRead {
 			assert.Contains(t, f.Message, badPath)
