@@ -91,6 +91,7 @@ type Config struct {
 	CoverUpgrade          CoverUpgrade
 	MaxCoverSize          int64
 	FileMode              os.FileMode
+	FromFilename          bool
 }
 
 // CoverUpgrade defines when cover art is fetched from the Cover Art Archive.
@@ -101,6 +102,14 @@ const (
 	CoverUpgradeAlways  CoverUpgrade = "always"
 	CoverUpgradeNever   CoverUpgrade = "never"
 )
+
+// sortReleaseDir orders tracks the same way as ReadReleaseDir: disc number,
+// directory, track number, then path.
+func sortReleaseDir(pathTags []PathTags) {
+	slices.SortFunc(pathTags, func(a, b PathTags) int {
+		return tags.CompareTracks(a.Path, a.Tags, b.Path, b.Tags)
+	})
+}
 
 // ProcessDir processes a music directory by looking up metadata on MusicBrainz and
 // either moving, copying, or reflinking the files to a new location with proper tags.
@@ -131,6 +140,14 @@ func ProcessDir(
 	}
 	if len(pathTags) == 0 {
 		return nil, ErrNoTracks
+	}
+	if cfg.FromFilename {
+		// ReadReleaseDir already validated that the release is sortable, so
+		// enriching missing track numbers from filenames cannot make an
+		// otherwise invalid directory valid. Re-sort because filename track
+		// numbers may order tracks differently than paths alone.
+		enrichFromFilename(pathTags)
+		sortReleaseDir(pathTags)
 	}
 
 	searchTags := pathTags[0].Tags
