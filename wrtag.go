@@ -80,6 +80,8 @@ const (
 // Config contains configuration options for processing music directories.
 type Config struct {
 	MusicBrainzClient     musicbrainz.MBClient
+	MusicBrainzUserClient musicbrainz.UserClient
+	MusicBrainzCollection string
 	CoverArtArchiveClient musicbrainz.CAAClient
 	AcoustIDClient        acoustid.Client
 	Chroma                bool

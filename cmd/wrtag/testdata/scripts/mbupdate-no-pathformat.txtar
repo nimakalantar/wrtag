@@ -1,0 +1,10 @@
+# mbupdate without explicit paths still needs a path-format
+! exec wrtag mbupdate
+stderr 'no path-format configured'
+
+exec tag write 'known/01.flac' title 'Track' , tracknumber 1
+
+# mbupdate with explicit paths does not need a path-format
+! exec wrtag mbupdate known
+stderr 'no musicbrainz username provided'
+! stderr 'no path-format configured'
