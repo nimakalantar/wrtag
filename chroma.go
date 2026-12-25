@@ -29,10 +29,12 @@ const (
 // AcoustID fields empty. Results are scoped to a single ProcessDir call and
 // never cached across calls.
 type chromaMatch struct {
-	fingerprint  string
-	acoustidID   string
-	recordingIDs []string
-	releaseIDs   []string
+	fingerprint    string
+	duration       int
+	acoustidID     string
+	recordingIDs   []string
+	releaseIDs     []string
+	lookupComplete bool
 }
 
 // matchChromaTracks fingerprints each source track and looks up its AcoustID
@@ -45,14 +47,13 @@ func matchChromaTracks(ctx context.Context, cfg *Config, pathTags []PathTags) []
 		return matches
 	}
 
+	if cfg.AcoustIDClient.APIKey == "" {
+		slog.WarnContext(ctx, "acoustid api key not configured, skipping chroma matching")
+		return matches
+	}
 	if err := chromaprint.Check(); err != nil {
 		slog.WarnContext(ctx, "fpcalc unavailable, skipping chroma matching", "err", err)
 		return matches
-	}
-
-	lookup := cfg.AcoustIDClient.APIKey != ""
-	if !lookup {
-		slog.WarnContext(ctx, "acoustid api key not configured, skipping chroma lookups")
 	}
 
 	var grp errgroup.Group
@@ -65,14 +66,13 @@ func matchChromaTracks(ctx context.Context, cfg *Config, pathTags []PathTags) []
 				return nil
 			}
 
-			match := chromaMatch{fingerprint: fp.Fingerprint}
-			if lookup {
-				resp, err := cfg.AcoustIDClient.Lookup(ctx, fp.Fingerprint, fp.Duration, chromaLookupMeta)
-				if err != nil {
-					slog.WarnContext(ctx, "lookup acoustid", "path", pt.Path, "err", err)
-				} else {
-					applyChromaLookupResult(&match, resp.Results)
-				}
+			match := chromaMatch{fingerprint: fp.Fingerprint, duration: fp.Duration}
+			resp, err := cfg.AcoustIDClient.Lookup(ctx, fp.Fingerprint, fp.Duration, chromaLookupMeta)
+			if err != nil {
+				slog.WarnContext(ctx, "lookup acoustid", "path", pt.Path, "err", err)
+			} else {
+				match.lookupComplete = true
+				applyChromaLookupResult(&match, resp.Results)
 			}
 			matches[i] = match
 			return nil
@@ -131,6 +131,11 @@ func chromaCandidates(ctx context.Context, cfg *Config, matches []chromaMatch) [
 		release, err := cfg.MusicBrainzClient.GetRelease(ctx, releaseID)
 		if err != nil {
 			slog.WarnContext(ctx, "fetch musicbrainz candidate", "release_id", releaseID, "err", err)
+			continue
+		}
+		tracks := musicbrainz.ReleaseTracks(release.Media)
+		if len(tracks) != len(matches) {
+			slog.DebugContext(ctx, "skip chroma candidate with mismatched track count", "release_id", releaseID, "local_tracks", len(matches), "release_tracks", len(tracks))
 			continue
 		}
 		candidates = append(candidates, releaseCandidate{
@@ -212,6 +217,34 @@ func mergeTrackRecordingIDs(a, b [][]string) [][]string {
 	return merged
 }
 
+// selectReleaseCandidate picks the best-scoring candidate, preferring one whose
+// track count matches the local release so an incompatible higher-scoring
+// candidate cannot mask a compatible one.
+func selectReleaseCandidate(weights DiffWeights, candidates []releaseCandidate, pathTags []PathTags) (*musicbrainz.Release, []musicbrainz.ReleaseTrack, float64, []Diff) {
+	tagsOnly := mapFunc(pathTags, func(_ int, pt PathTags) map[string][]string { return pt.Tags })
+	var (
+		release         *musicbrainz.Release
+		selectedTracks  []musicbrainz.ReleaseTrack
+		selectedCountOK bool
+		score           float64
+		diff            []Diff
+	)
+	for _, candidate := range candidates {
+		if candidate.release == nil {
+			continue
+		}
+		candidateTracks := musicbrainz.ReleaseTracks(candidate.release.Media)
+		countOK := len(candidateTracks) == len(pathTags)
+		tracksOnly := mapFunc(candidateTracks, func(_ int, tm musicbrainz.ReleaseTrack) musicbrainz.Track { return tm.Track })
+		candidateScore, candidateDiff := diffRelease(weights, candidate.release, tracksOnly, tagsOnly, candidate.trackRecordingIDs)
+		if release == nil || (countOK && !selectedCountOK) || (countOK == selectedCountOK && candidateScore > score) {
+			release, selectedTracks, score, diff = candidate.release, candidateTracks, candidateScore, candidateDiff
+			selectedCountOK = countOK
+		}
+	}
+	return release, selectedTracks, score, diff
+}
+
 // diffRelease scores a release like DiffRelease, blending in the fraction of
 // local tracks whose AcoustID recording IDs appear among the candidate
 // release's recordings. Matching is order-independent so reordered tracks or
@@ -253,8 +286,12 @@ func diffRelease(
 }
 
 // applyChromaTags writes a successful fingerprint and lookup result onto the
-// destination tags. Existing kept tags are left alone when the lookup failed.
+// destination tags. A failed lookup leaves destination tags untouched so a
+// later import retries the lookup (and can submit an unknown fingerprint).
 func applyChromaTags(dest map[string][]string, match chromaMatch) {
+	if !match.lookupComplete {
+		return
+	}
 	if match.fingerprint != "" {
 		normtag.Set(dest, normtag.AcoustIDFingerprint, match.fingerprint)
 	}

@@ -1,7 +1,6 @@
 package clientutil
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +22,10 @@ func TestWithRetryReplaysOptInRequestBody(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
+		if !assert.NoError(t, err) {
+			http.Error(w, "read body", http.StatusBadRequest)
+			return
+		}
 		mu.Lock()
 		bodies = append(bodies, string(body))
 		mu.Unlock()
@@ -39,7 +41,7 @@ func TestWithRetryReplaysOptInRequestBody(t *testing.T) {
 	defer server.Close()
 
 	client := Wrap(server.Client(), WithRetry(3))
-	ctx := WithRetryBodyReplay(context.Background())
+	ctx := WithRetryBodyReplay(t.Context())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, strings.NewReader("fingerprint=FP1&duration=123"))
 	require.NoError(t, err)
 
@@ -68,7 +70,7 @@ func TestWithRetryDoesNotReplayBodyWithoutOptIn(t *testing.T) {
 
 	client := Wrap(server.Client(), WithRetry(3))
 	// strings.Reader is replayable via GetBody, but the request did not opt in.
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, server.URL, strings.NewReader("value=1"))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, strings.NewReader("value=1"))
 	require.NoError(t, err)
 
 	resp, err := client.Do(req)
@@ -90,7 +92,7 @@ func TestWithRetryDoesNotRetryNonReplayableBody(t *testing.T) {
 	defer server.Close()
 
 	client := Wrap(server.Client(), WithRetry(3))
-	ctx := WithRetryBodyReplay(context.Background())
+	ctx := WithRetryBodyReplay(t.Context())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL, io.NopCloser(strings.NewReader("fingerprint=FP1")))
 	require.NoError(t, err)
 
@@ -116,7 +118,7 @@ func TestWithRetryRetriesGET(t *testing.T) {
 	defer server.Close()
 
 	client := Wrap(server.Client(), WithRetry(3))
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
 	require.NoError(t, err)
 
 	resp, err := client.Do(req)
