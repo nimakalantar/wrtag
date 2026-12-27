@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -287,6 +288,7 @@ func ProcessDir(
 		srcDir,
 		destDir,
 	)
+	defer unlock()
 
 	dc := NewDirContext()
 
@@ -1308,7 +1310,10 @@ func lockPaths(paths ...string) func() {
 	}
 
 	trlock.LockMany(keys...)
+	var once sync.Once
 	return func() {
-		trlock.UnlockMany(keys...)
+		once.Do(func() {
+			trlock.UnlockMany(keys...)
+		})
 	}
 }
