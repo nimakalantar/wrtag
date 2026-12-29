@@ -155,6 +155,7 @@ func ProcessDir(
 		// numbers may order tracks differently than paths alone.
 		enrichFromFilename(pathTags)
 		propagateReleaseTags(pathTags)
+		enrichFromPath(srcDir, cfg.PathFormat.Root(), pathTags)
 		sortReleaseDir(pathTags)
 	}
 
