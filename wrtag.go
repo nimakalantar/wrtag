@@ -33,6 +33,7 @@ import (
 	"go.senan.xyz/natcmp"
 	"go.senan.xyz/wrtag/acoustid"
 	"go.senan.xyz/wrtag/addon"
+	"go.senan.xyz/wrtag/checks"
 	"go.senan.xyz/wrtag/fileutil"
 	"go.senan.xyz/wrtag/library"
 	"go.senan.xyz/wrtag/musicbrainz"
@@ -97,13 +98,19 @@ type Config struct {
 	LintIgnoreTags        []string
 	BadfilesCommands      map[string][]string
 	BadfilesTimeout       time.Duration
-	KeepFiles             map[string]struct{}
-	Addons                []addon.Addon
-	CoverSources          []musicbrainz.CoverSource
-	CoverUpgrade          CoverUpgrade
-	MaxCoverSize          int64
-	FileMode              os.FileMode
-	FromFilename          bool
+	// ImportCheckSpecs are raw -import-check specs resolved into ImportChecks
+	// by wrtagflag.Configure after all flags have been parsed.
+	ImportCheckSpecs []checks.ImportSpec
+	// ImportChecks run against each source release before matching or modifying
+	// files.
+	ImportChecks []checks.ImportCheck
+	KeepFiles    map[string]struct{}
+	Addons       []addon.Addon
+	CoverSources []musicbrainz.CoverSource
+	CoverUpgrade CoverUpgrade
+	MaxCoverSize int64
+	FileMode     os.FileMode
+	FromFilename bool
 }
 
 // CoverUpgrade defines when cover art is fetched from the Cover Art Archive.
@@ -165,6 +172,22 @@ func ProcessDir(
 			sortReleaseDirWithFilenameTracks(pathTags, filenameTracks)
 		} else {
 			sortReleaseDir(pathTags)
+		}
+	}
+
+	if len(cfg.ImportChecks) > 0 {
+		files, err := library.ListFiles(srcDir)
+		if err != nil {
+			return nil, fmt.Errorf("list import check files: %w", err)
+		}
+		subject := checks.Subject{
+			Root:   cfg.PathFormat.Root(),
+			Dir:    srcDir,
+			Files:  files,
+			Tracks: pathTags,
+		}
+		if err := checks.RunImportChecks(ctx, cfg.ImportChecks, subject); err != nil {
+			return nil, fmt.Errorf("import check: %w", err)
 		}
 	}
 

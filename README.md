@@ -140,6 +140,18 @@ Limitations and ambiguity:
 - Numbers inside filenames are only used as track numbers when the filename matches one of the numbered patterns; album, disc, and other fields are never guessed.
 - If every file already has a title, enrichment is skipped entirely even if artist or track numbers are missing.
 
+#### Checking files on import
+
+Use the stackable `-import-check <name> [warn|skip-release|abort]` option (or `import-check` in the config file / `WRTAG_IMPORT_CHECK` with comma-separated entries) to run checks against the source release before MusicBrainz matching, chroma, or any file move/copy/tag work happens. Available checks currently include `badfiles` and `transcode`. The default policy is `warn` (log warning/error findings and import anyway). `skip-release` leaves the source untouched and returns an error without importing; `abort` does the same with an abort error. Informational findings never trigger skip/abort.
+
+```console
+$ wrtag -import-check 'badfiles skip-release' move -yes "Example"
+$ wrtag -import-check 'transcode skip-release' move -yes "Example"
+$ wrtag -import-check 'badfiles skip-release' -import-check 'transcode skip-release' copy -yes "Example"
+```
+
+Import checks run for `move`, `copy`, `reflink`, and `wrtagweb` imports. `wrtag sync` re-tags existing library releases and does not run import checks. The external tools required by `badfiles` (`flac`, `mp3val`) and `transcode` (`flac-detective`) must be available in `$PATH`.
+
 ### Re-tagging already imported music
 
 Re-tagging your music can be useful for a few reasons. For example, if your [path-format](#path-format) configuration has changed, or the metadata in the MusicBrainz database has changed.
@@ -538,6 +550,7 @@ Global configuration is used by all tools. Any option can be provided with a CLI
 | -diff-weight      | WRTAG_DIFF_WEIGHT      | diff-weight      | Adjust distance weighting for a tag (0 to ignore) (stackable)                                                              |
 | -file-mode        | WRTAG_FILE_MODE        | file-mode        | File mode for destinations files (on Unix-like systems, the default respects current umask) (default 0644)                 |
 | -from-filename    | WRTAG_FROM_FILENAME    | from-filename    | Guess missing title, artist, and track number tags from audio filenames before matching                                     |
+| -import-check     | WRTAG_IMPORT_CHECK     | import-check     | Run a check before importing with a policy: warn (default), skip-release, or abort (stackable)                             |
 | -keep-file        | WRTAG_KEEP_FILE        | keep-file        | Define an extra file path or glob pattern to keep when moving/copying to root dir (stackable)                              |
 | -lint-ignore-tag  | WRTAG_LINT_IGNORE_TAG  | lint-ignore-tag  | Ignore a tag name when checking for unrecognised tags with wrtag lint (stackable)                                          |
 | -log-level        | WRTAG_LOG_LEVEL        | log-level        | Set the logging level (default INFO)                                                                                       |

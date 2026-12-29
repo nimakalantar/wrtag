@@ -94,6 +94,13 @@
 
 #badfiles-timeout 30s
 
+# run checks on source releases before importing (move/copy/reflink and wrtagweb imports; not wrtag sync).
+# available checks include badfiles and transcode. policy is warn (default), skip-release, or abort.
+# skip-release and abort leave the source untouched and prevent the import when warning/error findings occur.
+
+#import-check badfiles skip-release
+#import-check transcode skip-release
+
 # guess missing title, artist, and track number tags from audio filenames before matching. disabled by default.
 
 #from-filename true
