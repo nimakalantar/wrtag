@@ -47,6 +47,10 @@ func TestSafePathJapanese(t *testing.T) {
 	assert.Equal(t, "Fuyuu Kuukan", fileutil.SafePath("浮遊空間"))
 	assert.Equal(t, "Muchitsujo-chaos-", fileutil.SafePath("無秩序-chaos-"))
 	assert.Equal(t, "Kikuchi Momoko", fileutil.SafePath("菊池桃子"))
+
+	// Chinese text containing kanji KAKASI cannot read falls back to unidecode pinyin.
+	assert.Equal(t, "Zai Jian", fileutil.SafePath("再见"))
+	assert.Equal(t, "Zhou Jie Lun", fileutil.SafePath("周杰伦"))
 }
 
 func TestSafePathUnicode(t *testing.T) {

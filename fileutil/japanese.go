@@ -90,7 +90,9 @@ var (
 )
 
 // kakasiReading returns the kana reading of text, preserving any characters
-// KAKASI dropped (such as emoji or unknown kanji).
+// KAKASI dropped (such as emoji). It reports false if text contains Han
+// characters KAKASI cannot read, so callers fall back to unidecode (which
+// handles Chinese text correctly, unlike Japanese readings on unknown kanji).
 func kakasiReading(text string) (string, bool) {
 	kakasiOnce.Do(func() {
 		kakasiConv, kakasiErr = kakasi.NewKakasi()
@@ -113,6 +115,12 @@ func kakasiReading(text string) (string, bool) {
 		// Keep skipped characters (emoji, unknown kanji) so they still reach
 		// unidecode rather than silently disappearing.
 		skipped := rest[:idx]
+		if containsHan(skipped) {
+			return "", false
+		}
+		if containsHan(token.Orig) && token.Hira == "" {
+			return "", false
+		}
 		b.WriteString(skipped)
 		rest = rest[idx+len(token.Orig):]
 		japanese := containsHan(token.Orig) || containsKana(token.Orig)
@@ -129,6 +137,9 @@ func kakasiReading(text string) (string, bool) {
 			b.WriteString(token.Orig)
 		}
 		prevJapanese = japanese
+	}
+	if containsHan(rest) {
+		return "", false
 	}
 	b.WriteString(rest)
 	return b.String(), true
