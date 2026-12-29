@@ -1,0 +1,27 @@
+# missing works on explicit paths without requiring path-format
+exec tag write 'albums/Jeff Mills/Kat Moda/01 Alarms.flac' title 'Alarms' , tracknumber 1 , artist 'Jeff Mills' , musicbrainz_albumid 'e47d04a4-7460-427d-a731-cc82386d85f1'
+exec tag write 'albums/Jeff Mills/Kat Moda/03 The Bells (Festival mix).flac' title 'The Bells (Festival mix)' , tracknumber 3 , artist 'Jeff Mills' , musicbrainz_albumid 'e47d04a4-7460-427d-a731-cc82386d85f1'
+
+# no missing check by default, and it is opt-in
+exec wrtag lint -fail-on never albums
+! stdout 'missing track'
+
+# the cataloged release has 3 tracks; track 2 is missing locally
+exec wrtag lint -check missing -fail-on never 'albums/Jeff Mills/Kat Moda'
+stdout 'missing track: disc 1, track 2: The Bells \[missing/warning\]'
+
+# JSON carries release/disc/track details
+exec wrtag lint -check missing -json -fail-on never 'albums/Jeff Mills/Kat Moda'
+stdout '"title":"The Bells"'
+stdout '"disc":1'
+stdout '"track":2'
+
+# missing findings are warnings; lowering fail-on fails the command
+! exec wrtag lint -check missing -fail-on warning 'albums/Jeff Mills/Kat Moda'
+stderr 'found findings at or above warning severity'
+
+# releases without MUSICBRAINZ_ALBUMID are skipped
+exec tag write 'albums/untagged/01.flac' title 'Unknown'
+exec wrtag lint -check missing -fail-on never albums
+stdout 'missing track: disc 1, track 2: The Bells'
+! stdout 'untagged'

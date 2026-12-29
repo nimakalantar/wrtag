@@ -86,6 +86,12 @@ func TestDefaultChecks(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, selected, 1)
 	assert.Equal(t, checks.NameTranscode, selected[0].Name())
+
+	// missing is opt-in because it queries MusicBrainz per release.
+	selected, err = checks.Select(available, []string{checks.NameMissing})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	assert.Equal(t, checks.NameMissing, selected[0].Name())
 }
 
 func TestParseSeverityAndThreshold(t *testing.T) {

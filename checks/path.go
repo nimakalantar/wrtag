@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"go.senan.xyz/natcmp"
 	"go.senan.xyz/wrtag/fileutil"
@@ -20,39 +19,17 @@ import (
 
 const NamePath = "path"
 
-// ReleaseGetter fetches a MusicBrainz release by ID.
-type ReleaseGetter interface {
-	GetRelease(ctx context.Context, mbid string) (*musicbrainz.Release, error)
-}
-
-type releaseCall struct {
-	done    chan struct{}
-	release *musicbrainz.Release
-	err     error
-}
-
 // PathCheck reports files that do not match the expected path-format path.
-//
-// PathCheck is safe for concurrent use from checks.Run workers. Successful
-// release lookups are cached; concurrent lookups for the same release share one
-// in-flight call, and errors are shared with current waiters without being
-// cached permanently.
 type PathCheck struct {
 	pathFormat *pathformat.Format
 	releases   ReleaseGetter
-
-	mu       sync.Mutex
-	cache    map[string]*musicbrainz.Release
-	inflight map[string]*releaseCall
 }
 
 // NewPathCheck returns a path-format check.
 func NewPathCheck(pathFormat *pathformat.Format, releases ReleaseGetter) *PathCheck {
 	return &PathCheck{
 		pathFormat: pathFormat,
-		releases:   releases,
-		cache:      map[string]*musicbrainz.Release{},
-		inflight:   map[string]*releaseCall{},
+		releases:   cachedReleaseGetter(releases),
 	}
 }
 
@@ -69,17 +46,10 @@ func (c *PathCheck) Check(ctx context.Context, subject Subject) ([]Finding, erro
 		return nil, nil
 	}
 
-	var mbids []string
-	for _, track := range subject.Tracks {
-		if mbid := normtag.Get(track.Tags, normtag.MusicBrainzReleaseID); mbid != "" {
-			mbids = append(mbids, mbid)
-		}
-	}
+	mbids := subjectReleaseIDs(subject)
 	if len(mbids) == 0 {
 		return nil, nil
 	}
-	slices.Sort(mbids)
-	mbids = slices.Compact(mbids)
 	if len(mbids) > 1 {
 		return []Finding{{
 			Check:    c.Name(),
@@ -91,7 +61,7 @@ func (c *PathCheck) Check(ctx context.Context, subject Subject) ([]Finding, erro
 	}
 	mbid := mbids[0]
 
-	release, err := c.getRelease(ctx, mbid)
+	release, err := c.releases.GetRelease(ctx, mbid)
 	if err != nil {
 		return []Finding{{
 			Check:    c.Name(),
@@ -156,42 +126,17 @@ func (c *PathCheck) Check(ctx context.Context, subject Subject) ([]Finding, erro
 	return findings, nil
 }
 
-func (c *PathCheck) getRelease(ctx context.Context, mbid string) (*musicbrainz.Release, error) {
-	c.mu.Lock()
-	if release, ok := c.cache[mbid]; ok {
-		c.mu.Unlock()
-		return release, nil
-	}
-	if call, ok := c.inflight[mbid]; ok {
-		c.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-call.done:
-			return call.release, call.err
+// subjectReleaseIDs returns the sorted unique MusicBrainz release IDs stored
+// on a subject's tracks.
+func subjectReleaseIDs(subject Subject) []string {
+	var mbids []string
+	for _, track := range subject.Tracks {
+		if mbid := normtag.Get(track.Tags, normtag.MusicBrainzReleaseID); mbid != "" {
+			mbids = append(mbids, mbid)
 		}
 	}
-	if c.inflight == nil {
-		c.inflight = map[string]*releaseCall{}
-	}
-	call := &releaseCall{done: make(chan struct{})}
-	c.inflight[mbid] = call
-	c.mu.Unlock()
-
-	release, err := c.releases.GetRelease(ctx, mbid)
-
-	c.mu.Lock()
-	call.release, call.err = release, err
-	if err == nil {
-		if c.cache == nil {
-			c.cache = map[string]*musicbrainz.Release{}
-		}
-		c.cache[mbid] = release
-	}
-	delete(c.inflight, mbid)
-	close(call.done)
-	c.mu.Unlock()
-	return release, err
+	slices.Sort(mbids)
+	return slices.Compact(mbids)
 }
 
 // alignPathTracks pairs sorted local tracks with release tracks in playback
@@ -200,11 +145,25 @@ func (c *PathCheck) getRelease(ctx context.Context, mbid string) (*musicbrainz.R
 // ordering differs from local tag ordering; remaining tracks fall back to
 // natural path order.
 func alignPathTracks(tracks []Track, releases []musicbrainz.ReleaseTrack) []musicbrainz.ReleaseTrack {
-	matched := make([]int, len(tracks))
+	matched, _ := matchReleaseTracks(tracks, releases)
+	aligned := make([]musicbrainz.ReleaseTrack, len(tracks))
+	for i, j := range matched {
+		if j >= 0 {
+			aligned[i] = releases[j]
+		}
+	}
+	return aligned
+}
+
+// matchReleaseTracks matches local tracks to release tracks. matched[i] is the
+// release track assigned to local track i (-1 if none), and used[j] reports
+// whether release track j was found.
+func matchReleaseTracks(tracks []Track, releases []musicbrainz.ReleaseTrack) (matched []int, used []bool) {
+	matched = make([]int, len(tracks))
 	for i := range matched {
 		matched[i] = -1
 	}
-	used := make([]bool, len(releases))
+	used = make([]bool, len(releases))
 
 	assign := func(i int, match func(musicbrainz.ReleaseTrack) bool) bool {
 		if matched[i] >= 0 {
@@ -282,14 +241,7 @@ func alignPathTracks(tracks []Track, releases []musicbrainz.ReleaseTrack) []musi
 		matched[i] = remainingRelease[k]
 		used[remainingRelease[k]] = true
 	}
-
-	aligned := make([]musicbrainz.ReleaseTrack, len(tracks))
-	for i, j := range matched {
-		if j >= 0 {
-			aligned[i] = releases[j]
-		}
-	}
-	return aligned
+	return matched, used
 }
 
 func uniqueUnusedRelease(releases []musicbrainz.ReleaseTrack, used []bool, match func(musicbrainz.ReleaseTrack) bool) int {

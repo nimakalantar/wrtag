@@ -182,6 +182,7 @@ $ wrtag lint                          # walk the library with the default checks
 $ wrtag lint "/my/music/Tame Impala"  # lint only releases under a path
 $ wrtag lint -check tags,orphan       # run specific checks, comma-separated
 $ wrtag lint -check path              # check paths against MusicBrainz and path-format
+$ wrtag lint -check missing           # list MusicBrainz tracks missing locally
 $ wrtag lint -check duplicates        # find duplicate tracks (opt-in)
 $ wrtag lint -check duplicates -album # group duplicate albums instead of tracks
 $ wrtag lint -check transcode         # opt-in FLAC Detective transcode check
@@ -196,6 +197,8 @@ $ wrtag lint -fail-on never           # always exit zero unless the command itse
 Default checks are `tags` (missing required tags `MUSICBRAINZ_ALBUMID`, `MUSICBRAINZ_TRACKID`, `TITLE`, `ARTIST`, and `TRACKNUMBER`, plus unrecognised tags) and `orphan` (non-audio, non-cover files not matching `keep-file` patterns). The `tags` required list is fixed: it mirrors the tags `wrtag` writes on every imported track, with `MUSICBRAINZ_ALBUMID` and `MUSICBRAINZ_TRACKID` used to locate releases and tracks and `TITLE`, `ARTIST`, and `TRACKNUMBER` used for matching and path formatting. `-tag-config keep` and `-lint-ignore-tag` only suppress unrecognised-tag warnings; they do not make a required tag optional. Release directories are discovered the same way as `wrtag sync`, including multi-disc releases with disc subdirectories; linting an explicit disc directory checks the whole release. Errors reading a release or track are reported as `read` findings and linting continues with the rest of the library. Tags allowed by `-tag-config keep` or `-lint-ignore-tag` are not reported as unrecognised.
 
 The `path` check is opt-in with `-check path` because it queries MusicBrainz for each release (using the stored `MUSICBRAINZ_ALBUMID`) and compares local files against the configured `-path-format`. Supplying explicit paths lets you run the other checks without configuring `-path-format`.
+
+The `missing` check is opt-in with `-check missing` because it queries MusicBrainz for each release (using the stored `MUSICBRAINZ_ALBUMID`). It reports a warning for each release track that cannot be found in the local release directory, with the disc/track position and title in the finding. Releases without a release ID are skipped and network failures are reported as error findings. It works with explicit paths without requiring `-path-format`.
 
 The `badfiles` check is opt-in with `-check badfiles`. It runs `flac --test --warnings-as-errors --silent` for `.flac` files and `mp3val` for `.mp3` files, treating a non-zero exit as an error, `WARNING:` output on a zero exit as a warning, and a per-file timeout (`-badfiles-timeout`, default `30s`) as a timeout error. Unmapped extensions and missing checker binaries are reported as informational findings once per extension or checker. `-badfiles-command <ext> <command>` overrides or adds a checker for an extension; the command is shell-split and the file path is appended as the last argument. Lint stays read-only.
 
