@@ -95,6 +95,8 @@ type Config struct {
 	MinScore              float64
 	TagConfig             TagConfig
 	LintIgnoreTags        []string
+	BadfilesCommands      map[string][]string
+	BadfilesTimeout       time.Duration
 	KeepFiles             map[string]struct{}
 	Addons                []addon.Addon
 	CoverSources          []musicbrainz.CoverSource

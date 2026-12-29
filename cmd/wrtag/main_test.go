@@ -48,6 +48,8 @@ func TestMain(m *testing.M) {
 		"mod-time":  mainModTime,
 		"rand":      mainRand,
 		"fpcalc":    mainFpcalc,
+		"mp3val":    mainMP3Val,
+		"flac":      mainFlac,
 	})
 }
 
@@ -244,6 +246,36 @@ func mainFpcalc() {
 
 	fmt.Println("DURATION=317.9")
 	fmt.Println("FINGERPRINT=AQADtTestFingerprint")
+}
+
+func mainMP3Val() { mainBadfilesHelper("mp3val") }
+
+func mainFlac() { mainBadfilesHelper("flac") }
+
+func mainBadfilesHelper(name string) {
+	if logPath := os.Getenv("BADFILES_ARGS_LOG"); logPath != "" {
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Fprintln(f, name)
+		for _, arg := range os.Args[1:] {
+			fmt.Fprintln(f, arg)
+		}
+		_ = f.Close()
+	}
+
+	if len(os.Args) < 2 {
+		log.Fatal("no path provided")
+	}
+	base := filepath.Base(os.Args[len(os.Args)-1])
+	switch {
+	case strings.Contains(base, "bad"):
+		fmt.Fprintln(os.Stderr, "Error: corrupt frame")
+		os.Exit(1)
+	case strings.Contains(base, "warn"):
+		fmt.Fprintln(os.Stdout, "WARNING: Garbage at the end")
+	}
 }
 
 func parsePattern(pat string) []string {

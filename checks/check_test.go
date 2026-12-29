@@ -68,6 +68,11 @@ func TestDefaultChecks(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, selected, 1)
 	assert.Equal(t, checks.NamePath, selected[0].Name())
+
+	selected, err = checks.Select(available, []string{checks.NameBadfiles})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	assert.Equal(t, checks.NameBadfiles, selected[0].Name())
 }
 
 func TestParseSeverityAndThreshold(t *testing.T) {
