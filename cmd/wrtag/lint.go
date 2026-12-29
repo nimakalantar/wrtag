@@ -11,6 +11,7 @@ import (
 
 	"go.senan.xyz/wrtag"
 	"go.senan.xyz/wrtag/checks"
+	"go.senan.xyz/wrtag/flacdetective"
 )
 
 func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error {
@@ -58,6 +59,7 @@ func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error
 		KeepFiles:  cfg.KeepFiles,
 		PathFormat: &cfg.PathFormat,
 		Releases:   &cfg.MusicBrainzClient,
+		Transcode:  flacdetective.DefaultOptions(),
 	})
 	selected, err := checks.Select(available, names)
 	if err != nil {
