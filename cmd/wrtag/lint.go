@@ -16,7 +16,8 @@ import (
 func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error {
 	flag := flag.NewFlagSet("lint", flag.ExitOnError)
 	var (
-		checkNames = flag.String("check", "", "Comma-separated list of checks to run (default tags,orphan; available tags,orphan,path,badfiles)")
+		checkNames = flag.String("check", "", "Comma-separated list of checks to run (default tags,orphan; available tags,orphan,path,badfiles,duplicates)")
+		album      = flag.Bool("album", false, "Group duplicate albums instead of tracks with the duplicates check")
 		jsonOut    = flag.Bool("json", false, "Output findings as JSON")
 		jsonlOut   = flag.Bool("jsonl", false, "Output findings as JSON lines")
 		failOn     = flag.String("fail-on", string(checks.SeverityError), "Exit non-zero on findings at or above this severity: info, warning, error, or never")
@@ -60,6 +61,7 @@ func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error
 		Releases:         &cfg.MusicBrainzClient,
 		BadfilesCommands: cfg.BadfilesCommands,
 		BadfilesTimeout:  cfg.BadfilesTimeout,
+		DuplicatesAlbum:  *album,
 	})
 	selected, err := checks.Select(available, names)
 	if err != nil {

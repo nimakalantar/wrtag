@@ -38,17 +38,38 @@ func Select(available []Check, names []string) ([]Check, error) {
 	return selected, nil
 }
 
-// Run walks the library and runs checks against each release subject. Check
-// and subject loading errors are reported as findings so one bad release does
-// not abort the whole run. Findings are returned in deterministic order.
+// Run walks the library and runs the selected checks. SubjectChecks run
+// concurrently across release directories (one release in a subject) and
+// LibraryChecks are each invoked once with the sorted, deduplicated release
+// directories. Check errors and subject loading errors are reported as
+// findings so one bad check or release does not abort the whole run. Findings
+// are returned in deterministic order, and context cancellation returns
+// ctx.Err().
 //
-// Checks are run concurrently from multiple worker goroutines, so each Check
-// implementation must be safe for concurrent use. Within a single subject,
-// checks run sequentially in the selected order.
+// Selected checks may run concurrently with each other and from multiple
+// worker goroutines, so each check implementation must be safe for concurrent
+// use. Within a single release subject, subject checks run sequentially in the
+// selected order.
 func Run(ctx context.Context, checks []Check, root string, dirs []string) ([]Finding, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
+	var (
+		subjectChecks []SubjectCheck
+		libraryChecks []LibraryCheck
+	)
+	for _, c := range checks {
+		switch c := c.(type) {
+		case LibraryCheck:
+			libraryChecks = append(libraryChecks, c)
+		case SubjectCheck:
+			subjectChecks = append(subjectChecks, c)
+		default:
+			return nil, fmt.Errorf("check %q does not implement SubjectCheck or LibraryCheck", c.Name())
+		}
+	}
+
 	releaseDirs, err := LibraryDirs(root, dirs)
 	if err != nil {
 		return nil, err
@@ -56,57 +77,101 @@ func Run(ctx context.Context, checks []Check, root string, dirs []string) ([]Fin
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(releaseDirs) == 0 {
-		return nil, nil
-	}
-
-	workers := min(runtime.NumCPU(), len(releaseDirs))
-	if workers < 1 {
-		workers = 1
-	}
 
 	var (
 		mu       sync.Mutex
 		findings []Finding
 		wg       sync.WaitGroup
 	)
-	jobs := make(chan string)
-	for range workers {
+
+	for _, c := range libraryChecks {
 		wg.Go(func() {
-			for dir := range jobs {
+			if ctx.Err() != nil {
+				return
+			}
+			fs, err := c.CheckLibrary(ctx, releaseDirs)
+			if err != nil {
 				if ctx.Err() != nil {
 					return
 				}
-				fs := checkDir(ctx, checks, root, dir)
-				if len(fs) == 0 {
-					continue
+				path := ""
+				if root != "" {
+					path = filepath.Clean(root)
 				}
 				mu.Lock()
-				findings = append(findings, fs...)
+				findings = append(findings, Finding{
+					Check:    c.Name(),
+					Severity: SeverityError,
+					Path:     path,
+					Message:  err.Error(),
+				})
 				mu.Unlock()
+				return
+			}
+			for i := range fs {
+				if fs[i].Check == "" {
+					fs[i].Check = c.Name()
+				}
+			}
+			if len(fs) == 0 {
+				return
+			}
+			mu.Lock()
+			findings = append(findings, fs...)
+			mu.Unlock()
+		})
+	}
+
+	if len(subjectChecks) > 0 && len(releaseDirs) > 0 {
+		workers := min(runtime.NumCPU(), len(releaseDirs))
+		if workers < 1 {
+			workers = 1
+		}
+
+		jobs := make(chan string)
+		for range workers {
+			wg.Go(func() {
+				for dir := range jobs {
+					if ctx.Err() != nil {
+						return
+					}
+					fs := checkDir(ctx, subjectChecks, root, dir)
+					if len(fs) == 0 {
+						continue
+					}
+					mu.Lock()
+					findings = append(findings, fs...)
+					mu.Unlock()
+				}
+			})
+		}
+		wg.Go(func() {
+			defer close(jobs)
+			for _, dir := range releaseDirs {
+				select {
+				case <-ctx.Done():
+					return
+				case jobs <- dir:
+				}
 			}
 		})
 	}
-	go func() {
-		defer close(jobs)
-		for _, dir := range releaseDirs {
-			select {
-			case <-ctx.Done():
-				return
-			case jobs <- dir:
-			}
-		}
-	}()
 	wg.Wait()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	SortFindings(findings)
+	// Library checks may rescan releases and report the same read errors that
+	// the per-subject walk already reported. Keep one copy.
+	findings = slices.CompactFunc(findings, func(a, b Finding) bool {
+		return a.Check == NameRead && b.Check == NameRead &&
+			a.Severity == b.Severity && a.Path == b.Path && a.Message == b.Message
+	})
 	return findings, nil
 }
 
-func checkDir(ctx context.Context, checks []Check, root, dir string) []Finding {
+func checkDir(ctx context.Context, checks []SubjectCheck, root, dir string) []Finding {
 	subject, err := LoadSubject(root, dir)
 	if err != nil {
 		// The subject could not be loaded at all, so there is nothing for

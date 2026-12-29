@@ -73,6 +73,12 @@ func TestDefaultChecks(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, selected, 1)
 	assert.Equal(t, checks.NameBadfiles, selected[0].Name())
+
+	// Duplicates is available but opt-in, not part of the default checks.
+	selected, err = checks.Select(available, []string{checks.NameDuplicates})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	assert.Equal(t, checks.NameDuplicates, selected[0].Name())
 }
 
 func TestParseSeverityAndThreshold(t *testing.T) {

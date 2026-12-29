@@ -258,7 +258,9 @@ func TestBadfilesBuiltinChecks(t *testing.T) {
 	require.Len(t, selected, 1)
 	assert.Equal(t, checks.NameBadfiles, selected[0].Name())
 
-	findings, err := selected[0].Check(context.Background(), checks.Subject{
+	subjectCheck, ok := selected[0].(checks.SubjectCheck)
+	require.True(t, ok)
+	findings, err := subjectCheck.Check(context.Background(), checks.Subject{
 		Dir:   dir,
 		Files: []string{bad, kept},
 	})

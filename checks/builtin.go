@@ -21,9 +21,11 @@ type BuiltinOptions struct {
 	Releases         ReleaseGetter
 	BadfilesCommands map[string][]string
 	BadfilesTimeout  time.Duration
+	DuplicatesAlbum  bool
 }
 
-// BuiltinChecks returns the built-in tags, orphan, path, and badfiles checks.
+// BuiltinChecks returns the built-in tags, orphan, path, badfiles, and
+// duplicates checks.
 func BuiltinChecks(opts BuiltinOptions) []Check {
 	return []Check{
 		NewTagsCheck(opts.KeepTags, opts.IgnoreTags),
@@ -34,5 +36,6 @@ func BuiltinChecks(opts BuiltinOptions) []Check {
 			Timeout:   opts.BadfilesTimeout,
 			KeepFiles: opts.KeepFiles,
 		}),
+		NewDuplicatesCheck(DuplicatesCheckConfig{Album: opts.DuplicatesAlbum}),
 	}
 }
