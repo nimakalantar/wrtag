@@ -112,7 +112,7 @@ $ wrtag copy -mbid "abc" -yes    # overwrite matched MusicBrainz release UUID ev
 
 #### Guessing tags from filenames
 
-Enable `-from-filename`, `WRTAG_FROM_FILENAME=true`, or `from-filename true` to fill missing title, artist, and track number tags from audio filenames before matching. This is useful for untagged or poorly tagged incoming files. Enrichment only changes tags in memory; source files are never written to, and existing tags are never overwritten.
+Enable `-from-filename`, `WRTAG_FROM_FILENAME=true`, or `from-filename true` to fill missing title, artist, and track number tags from audio filenames before matching. This is useful for untagged or poorly tagged incoming files. Enrichment only changes tags in memory; source files are never written to, and existing tags are never overwritten. When all tracks in a directory match the same numbered filename pattern, the filename track numbers are also used to order tracks before matching, so stale track-number tags don't pair files with the wrong release tracks.
 
 Filename enrichment only runs when at least one track in the directory has no title. All files must match the same pattern, and a mixed directory is left untouched. When release-level tags (album, album artist, date, label, etc.) are present on some tracks but missing on others, the missing values are filled from the sibling tracks when all existing values for that field agree.
 

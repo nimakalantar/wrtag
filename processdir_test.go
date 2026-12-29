@@ -118,6 +118,87 @@ func (corruptingProcessOp) PostSource(context.Context, DirContext, string, strin
 	return nil
 }
 
+func makeSwappedKatModaSource(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+
+	data, err := os.ReadFile("cmd/wrtag/testdata/empty.flac")
+	require.NoError(t, err)
+
+	// Filenames are in release order, while the stale TrackNumber tags are
+	// rotated the way an in-place retag mishap leaves them. The Comment tag is
+	// preserved by ProcessDir and lets us tell which source file ended where.
+	tracks := []struct {
+		name    string
+		title   string
+		number  string
+		comment string
+	}{
+		{"1.flac", "Alarms", "2", "source-1"},
+		{"2.flac", "The Bells", "3", "source-2"},
+		{"3.flac", "The Bells (Festival mix)", "1", "source-3"},
+	}
+	for _, track := range tracks {
+		path := filepath.Join(dir, track.name)
+		require.NoError(t, os.WriteFile(path, data, 0o644))
+
+		tg := map[string][]string{}
+		normtag.Set(tg, normtag.Title, track.title)
+		normtag.Set(tg, normtag.Artist, "Jeff Mills")
+		normtag.Set(tg, normtag.Album, "Kat Moda")
+		normtag.Set(tg, normtag.TrackNumber, track.number)
+		normtag.Set(tg, normtag.Comment, track.comment)
+		normtag.Set(tg, normtag.MusicBrainzReleaseID, katModaMBID)
+		require.NoError(t, tags.WriteTags(path, tg, tags.Clear))
+	}
+}
+
+func readTrackComment(t *testing.T, path string) string {
+	t.Helper()
+	tg, err := tags.ReadTags(path)
+	require.NoError(t, err)
+	return normtag.Get(tg, normtag.Comment)
+}
+
+func TestProcessDirInPlaceMoveCollisions(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		fromFilename bool
+		wantComments []string
+	}{
+		{
+			name:         "preserves every file",
+			fromFilename: false,
+			wantComments: []string{"source-3", "source-1", "source-2"},
+		},
+		{
+			name:         "uses filename track order when tags conflict",
+			fromFilename: true,
+			wantComments: []string{"source-1", "source-2", "source-3"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			srcDir := filepath.Join(root, "albums", "Kat Moda")
+			makeSwappedKatModaSource(t, srcDir)
+			cfg := newProcessDirTestConfig(t, root, processDirTestPathFormat)
+			cfg.FromFilename = tc.fromFilename
+
+			_, err := runProcessDir(context.Background(), cfg, NewMove(false), srcDir)
+			require.NoError(t, err)
+
+			for i, want := range tc.wantComments {
+				path := filepath.Join(srcDir, strconv.Itoa(i+1)+".flac")
+				assert.Equal(t, want, readTrackComment(t, path), "track %d", i+1)
+			}
+		})
+	}
+}
+
 func runProcessDir(ctx context.Context, cfg *Config, op FileSystemOperation, srcDir string) (*SearchResult, error) {
 	return ProcessDir(ctx, cfg, op, srcDir, Always, katModaMBID)
 }
