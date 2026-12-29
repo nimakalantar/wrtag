@@ -437,11 +437,13 @@ type PathTags = library.Track
 // sortReleaseDirWithFilenameTracks orders tracks using filename-derived
 // track numbers for each directory. It is used when from-filename gives a
 // consistent numbered filename pattern, so stale track-number tags can't pair
-// a file with the wrong release track.
+// a file with the wrong release track. Disc numbers are deliberately not part
+// of the key: partially tagged releases can have a disc number on only some
+// files, which would otherwise split the filename order and put the untagged
+// files first.
 func sortReleaseDirWithFilenameTracks(pathTags []PathTags, filenameTracks map[string]string) {
 	slices.SortFunc(pathTags, func(a, b PathTags) int {
 		return cmp.Or(
-			natcmp.Compare(normtag.Get(a.Tags, normtag.DiscNumber), normtag.Get(b.Tags, normtag.DiscNumber)),
 			natcmp.Compare(filepath.Dir(a.Path), filepath.Dir(b.Path)),
 			natcmp.Compare(filenameTracks[a.Path], filenameTracks[b.Path]),
 			natcmp.Compare(a.Path, b.Path),

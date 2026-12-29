@@ -126,17 +126,20 @@ func makeSwappedKatModaSource(t *testing.T, dir string) {
 	require.NoError(t, err)
 
 	// Filenames are in release order, while the stale TrackNumber tags are
-	// rotated the way an in-place retag mishap leaves them. The Comment tag is
-	// preserved by ProcessDir and lets us tell which source file ended where.
+	// rotated the way an in-place retag mishap leaves them. Only some files have
+	// a DiscNumber tag, which must not split the filename track order. The
+	// Comment tag is preserved by ProcessDir and lets us tell which source file
+	// ended where.
 	tracks := []struct {
 		name    string
 		title   string
 		number  string
 		comment string
+		disc    string
 	}{
-		{"1.flac", "Alarms", "2", "source-1"},
-		{"2.flac", "The Bells", "3", "source-2"},
-		{"3.flac", "The Bells (Festival mix)", "1", "source-3"},
+		{"1.flac", "Alarms", "2", "source-1", "1"},
+		{"2.flac", "The Bells", "3", "source-2", "1"},
+		{"3.flac", "The Bells (Festival mix)", "1", "source-3", ""},
 	}
 	for _, track := range tracks {
 		path := filepath.Join(dir, track.name)
@@ -147,6 +150,9 @@ func makeSwappedKatModaSource(t *testing.T, dir string) {
 		normtag.Set(tg, normtag.Artist, "Jeff Mills")
 		normtag.Set(tg, normtag.Album, "Kat Moda")
 		normtag.Set(tg, normtag.TrackNumber, track.number)
+		if track.disc != "" {
+			normtag.Set(tg, normtag.DiscNumber, track.disc)
+		}
 		normtag.Set(tg, normtag.Comment, track.comment)
 		normtag.Set(tg, normtag.MusicBrainzReleaseID, katModaMBID)
 		require.NoError(t, tags.WriteTags(path, tg, tags.Clear))
