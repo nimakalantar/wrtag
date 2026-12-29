@@ -39,14 +39,31 @@ func (s Severity) rank() int {
 	}
 }
 
-// Check reports findings for a subject.
+// Check identifies a diagnostic check. Checks run either as a SubjectCheck for
+// each release directory or as a LibraryCheck across the whole library.
 //
-// Run invokes a Check from multiple worker goroutines concurrently (one per
-// release directory), so implementations must be safe for concurrent use and
-// must not mutate the Subject or its slices.
+// Run may invoke checks concurrently from multiple goroutines, so
+// implementations must be safe for concurrent use and must not mutate inputs.
 type Check interface {
 	Name() string
+}
+
+// SubjectCheck reports findings for one release subject. Run invokes a
+// SubjectCheck from multiple worker goroutines concurrently (one per release
+// directory), so implementations must be safe for concurrent use and must not
+// mutate the Subject or its slices.
+type SubjectCheck interface {
+	Check
 	Check(ctx context.Context, subject Subject) ([]Finding, error)
+}
+
+// LibraryCheck reports findings across the whole library. Run invokes a
+// LibraryCheck once with the sorted, deduplicated release directories, so it
+// can compare releases with each other. Implementations must be safe for
+// concurrent use with other checks and must not mutate releaseDirs.
+type LibraryCheck interface {
+	Check
+	CheckLibrary(ctx context.Context, releaseDirs []string) ([]Finding, error)
 }
 
 // Finding is a single diagnostic result emitted by a check.

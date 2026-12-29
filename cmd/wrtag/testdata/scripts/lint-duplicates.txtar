@@ -1,0 +1,21 @@
+env WRTAG_PATH_FORMAT='albums/{{ .Release.Title | safepath }}/{{ .Track.Position }}{{ .Ext }}'
+
+exec tag write 'albums/Rel A/01.flac' tracknumber 1 , title 'One' , artist 'Artist' , musicbrainz_albumid 'rel-1' , musicbrainz_trackid 'trk-1'
+exec tag write 'albums/Rel B/01.flac' tracknumber 1 , title 'One' , artist 'Artist' , musicbrainz_albumid 'rel-1' , musicbrainz_trackid 'trk-1'
+
+# duplicates is opt-in; the default checks do not compare releases
+exec wrtag lint
+! stdout 'duplicates'
+
+# one warning per duplicate group, with all copy paths and the first path as
+# the finding path
+exec wrtag lint -check duplicates
+stdout 'albums/Rel A/01\.flac: duplicate track: 2 copies: .*/albums/Rel A/01\.flac, .*/albums/Rel B/01\.flac \[duplicates/warning\]'
+
+# album mode groups release directories by MUSICBRAINZ_ALBUMID
+exec wrtag lint -check duplicates -album
+stdout 'albums/Rel A: duplicate album: 2 copies: .*/albums/Rel A, .*/albums/Rel B \[duplicates/warning\]'
+
+# warnings do not fail by default, but fail-on warning does
+! exec wrtag lint -check duplicates -fail-on warning
+stderr 'found findings at or above warning severity'

@@ -10,18 +10,21 @@ func DefaultCheckNames() []string {
 
 // BuiltinOptions configures the built-in checks used by wrtag lint.
 type BuiltinOptions struct {
-	KeepTags   []string
-	IgnoreTags []string
-	KeepFiles  map[string]struct{}
-	PathFormat *pathformat.Format
-	Releases   ReleaseGetter
+	KeepTags        []string
+	IgnoreTags      []string
+	KeepFiles       map[string]struct{}
+	PathFormat      *pathformat.Format
+	Releases        ReleaseGetter
+	DuplicatesAlbum bool
 }
 
-// BuiltinChecks returns the built-in tags, orphan, and path checks.
+// BuiltinChecks returns the built-in tags, orphan, path, and duplicates checks.
+// Duplicates is opt-in and not part of DefaultCheckNames.
 func BuiltinChecks(opts BuiltinOptions) []Check {
 	return []Check{
 		NewTagsCheck(opts.KeepTags, opts.IgnoreTags),
 		NewOrphanCheck(opts.KeepFiles),
 		NewPathCheck(opts.PathFormat, opts.Releases),
+		NewDuplicatesCheck(DuplicatesCheckConfig{Album: opts.DuplicatesAlbum}),
 	}
 }
