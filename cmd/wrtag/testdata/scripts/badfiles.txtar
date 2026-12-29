@@ -1,0 +1,61 @@
+env WRTAG_PATH_FORMAT='albums/{{ .Release.Title | safepath }}/{{ .Track.Position }}{{ .Ext }}'
+env BADFILES_ARGS_LOG='badfiles-args'
+
+exec tag write 'albums/Probe/good.flac' title 'Good'
+exec tag write 'albums/Probe/bad.flac' title 'Bad'
+exec tag write 'albums/Probe/warn.mp3' title 'Warn'
+exec tag write 'albums/Probe/ok.mp3' title 'Ok'
+
+# badfiles is opt-in and not part of the default checks
+exec wrtag lint -fail-on never
+stdout 'missing required tag'
+! stdout '\[badfiles/'
+
+exec wrtag lint -check badfiles -fail-on never
+stdout 'bad\.flac: corrupt file: Error: corrupt frame \[badfiles/error\]'
+stdout 'warn\.mp3: corrupt file: WARNING: Garbage at the end \[badfiles/warning\]'
+! stdout 'good\.flac'
+! stdout 'ok\.mp3'
+
+# default flac and mp3val commands with the path appended
+grep '^--test$' badfiles-args
+grep '^--warnings-as-errors$' badfiles-args
+grep '^--silent$' badfiles-args
+grep 'albums/Probe/bad\.flac$' badfiles-args
+grep 'albums/Probe/warn\.mp3$' badfiles-args
+
+# JSON includes checker output and exit code
+exec wrtag lint -check badfiles -json -fail-on never
+stdout '"output":"Error: corrupt frame"'
+stdout '"exit_code":1'
+stdout '"warnings":\["WARNING: Garbage at the end"\]'
+
+# custom -badfiles-command overrides defaults
+rm badfiles-args
+exec wrtag -badfiles-command '.mp3 flac --custom' lint -check badfiles -fail-on never
+stdout 'warn\.mp3: corrupt file: WARNING: Garbage at the end'
+grep '^--custom$' badfiles-args
+! grep '^mp3val$' badfiles-args
+
+exec wrtag -badfiles-command '.mp3 flac --custom' -badfiles-timeout 10s -config
+stdout 'badfiles-command.*\.mp3 flac --custom'
+stdout 'badfiles-timeout.*10s'
+
+! exec wrtag -badfiles-command '.mp3' lint -check badfiles
+stderr 'invalid badfiles command format'
+
+# missing checker for an audio extension is an informational finding
+exec tag write 'albums/Probe/extra.m4a' title 'Extra'
+rm badfiles-args
+exec wrtag lint -check badfiles -fail-on never
+stdout 'extra\.m4a: no checker configured for \.m4a \[badfiles/info\]'
+
+# missing checker binary is informational and deduplicated
+exec wrtag -badfiles-command '.mp3 /nonexistent-checker' lint -check badfiles -fail-on never
+stdout 'ok\.mp3: checker not found: /nonexistent-checker \[badfiles/info\]'
+! stdout 'warn\.mp3: checker not found'
+
+# corrupt audio files that failed tag reading are still checked
+exec rand 'albums/Probe/bad-unreadable.flac' 64
+exec wrtag lint -check badfiles -fail-on never
+stdout 'bad-unreadable\.flac: corrupt file: Error: corrupt frame \[badfiles/error\]'

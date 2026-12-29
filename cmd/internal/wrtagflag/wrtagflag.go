@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/shlex"
 	"go.senan.xyz/flagconf"
 	"go.senan.xyz/wrtag"
 	"go.senan.xyz/wrtag/addon"
@@ -89,6 +90,10 @@ func Config() *wrtag.Config {
 	cfg.LintIgnoreTags = []string{}
 	flag.Var(&lintIgnoreTagParser{&cfg.LintIgnoreTags}, "lint-ignore-tag", "Ignore a tag name when checking for unrecognised tags with wrtag lint (stackable)")
 
+	cfg.BadfilesCommands = map[string][]string{}
+	flag.Var(&badfilesCommandParser{cfg.BadfilesCommands}, "badfiles-command", "Use a custom external checker for a file extension with wrtag lint, e.g. \".ogg ogginfo -q\" (stackable)")
+	flag.DurationVar(&cfg.BadfilesTimeout, "badfiles-timeout", 30*time.Second, "Per-file timeout for the badfiles check")
+
 	flag.StringVar(&cfg.MusicBrainzClient.BaseURL, "mb-base-url", `https://musicbrainz.org/ws/2/`, "MusicBrainz base URL")
 
 	cfg.MusicBrainzClient.Limiter = rate.NewLimiter(rate.Every(1*time.Second), 1)
@@ -150,6 +155,7 @@ var _ flag.Value = (*notificationsParser)(nil)
 var _ flag.Value = (*diffWeightsParser)(nil)
 var _ flag.Value = (*keepFileParser)(nil)
 var _ flag.Value = (*lintIgnoreTagParser)(nil)
+var _ flag.Value = (*badfilesCommandParser)(nil)
 var _ flag.Value = (*addonsParser)(nil)
 
 type pathFormatParser struct{ *pathformat.Format }
@@ -313,6 +319,45 @@ func (p lintIgnoreTagParser) String() string {
 		return ""
 	}
 	return strings.Join(*p.tags, ", ")
+}
+
+type badfilesCommandParser struct{ commands map[string][]string }
+
+func (p *badfilesCommandParser) Set(value string) error {
+	tokens, err := shlex.Split(value)
+	if err != nil {
+		return fmt.Errorf("parse badfiles command: %w", err)
+	}
+	if len(tokens) < 2 {
+		return errors.New("invalid badfiles command format. expected eg \".ogg ogginfo -q\"")
+	}
+	ext := strings.ToLower(strings.TrimSpace(tokens[0]))
+	if ext == "" {
+		return errors.New("badfiles command extension must not be empty")
+	}
+	if !strings.HasPrefix(ext, ".") {
+		ext = "." + ext
+	}
+	if p.commands == nil {
+		p.commands = map[string][]string{}
+	}
+	p.commands[ext] = slices.Clone(tokens[1:])
+	return nil
+}
+func (p badfilesCommandParser) String() string {
+	if p.commands == nil {
+		return ""
+	}
+	keys := make([]string, 0, len(p.commands))
+	for ext := range p.commands {
+		keys = append(keys, ext)
+	}
+	slices.Sort(keys)
+	parts := make([]string, 0, len(keys))
+	for _, ext := range keys {
+		parts = append(parts, ext+" "+strings.Join(p.commands[ext], " "))
+	}
+	return strings.Join(parts, ", ")
 }
 
 type keepFileParser struct{ m map[string]struct{} }

@@ -71,6 +71,16 @@
 
 #lint-ignore-tag my_tag
 
+# use a custom external checker for a file extension with the opt-in `wrtag lint -check badfiles` check. the command is
+# shell-split with the file path appended as the last argument. the default checkers are mp3val for .mp3 and
+# flac --test --warnings-as-errors --silent for .flac.
+
+#badfiles-command .ogg ogginfo -q
+
+# per-file timeout for the badfiles check
+
+#badfiles-timeout 30s
+
 # addons add external metadata to tracks after a musicbrainz match. can be used when importing for web, sync cli, or normal cli.
 # addons can have have arguments too. for example "addon replaygain true-peak" or "addon replaygain force".
 
