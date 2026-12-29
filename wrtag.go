@@ -154,6 +154,7 @@ func ProcessDir(
 		// otherwise invalid directory valid. Re-sort because filename track
 		// numbers may order tracks differently than paths alone.
 		enrichFromFilename(pathTags)
+		propagateReleaseTags(pathTags)
 		sortReleaseDir(pathTags)
 	}
 
