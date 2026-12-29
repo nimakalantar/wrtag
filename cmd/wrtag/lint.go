@@ -17,7 +17,7 @@ import (
 func runLintCommand(ctx context.Context, cfg *wrtag.Config, args []string) error {
 	flag := flag.NewFlagSet("lint", flag.ExitOnError)
 	var (
-		checkNames = flag.String("check", "", "Comma-separated list of checks to run (default tags,orphan; available tags,orphan,path,badfiles,duplicates)")
+		checkNames = flag.String("check", "", "Comma-separated list of checks to run (default tags,orphan; available tags,orphan,path,badfiles,duplicates,transcode,missing)")
 		album      = flag.Bool("album", false, "Group duplicate albums instead of tracks with the duplicates check")
 		jsonOut    = flag.Bool("json", false, "Output findings as JSON")
 		jsonlOut   = flag.Bool("jsonl", false, "Output findings as JSON lines")

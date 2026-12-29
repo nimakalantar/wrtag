@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"go.senan.xyz/wrtag/flacdetective"
-
 	"go.senan.xyz/wrtag/pathformat"
 )
 
@@ -30,12 +29,17 @@ type BuiltinOptions struct {
 }
 
 // BuiltinChecks returns the built-in tags, orphan, path, badfiles,
-// duplicates, and transcode checks.
+// duplicates, transcode, and missing checks.
 func BuiltinChecks(opts BuiltinOptions) []Check {
+	releases := opts.Releases
+	if releases != nil {
+		releases = newReleaseCache(releases)
+	}
 	return []Check{
 		NewTagsCheck(opts.KeepTags, opts.IgnoreTags),
 		NewOrphanCheck(opts.KeepFiles),
-		NewPathCheck(opts.PathFormat, opts.Releases),
+		NewPathCheck(opts.PathFormat, releases),
+		NewMissingCheck(releases),
 		NewBadfilesCheck(BadfilesCheckConfig{
 			Commands:  opts.BadfilesCommands,
 			Timeout:   opts.BadfilesTimeout,
