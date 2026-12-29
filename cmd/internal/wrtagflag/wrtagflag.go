@@ -21,6 +21,7 @@ import (
 	"go.senan.xyz/wrtag"
 	"go.senan.xyz/wrtag/acoustid"
 	"go.senan.xyz/wrtag/addon"
+	"go.senan.xyz/wrtag/checks"
 	"go.senan.xyz/wrtag/clientutil"
 	"go.senan.xyz/wrtag/musicbrainz"
 	"go.senan.xyz/wrtag/notifications"
@@ -72,7 +73,7 @@ func Parse() {
 
 // Configure applies parsed global settings to cfg and its addons after flags
 // have been parsed. Call it after Parse and before using cfg.
-func Configure(cfg *wrtag.Config) {
+func Configure(cfg *wrtag.Config) error {
 	cfg.MusicBrainzUserClient.BaseURL = cfg.MusicBrainzClient.BaseURL
 	cfg.MusicBrainzUserClient.HTTPClient = cfg.MusicBrainzClient.HTTPClient
 	cfg.MusicBrainzUserClient.Limiter = cfg.MusicBrainzClient.Limiter
@@ -86,6 +87,24 @@ func Configure(cfg *wrtag.Config) {
 			c.Configure(services)
 		}
 	}
+
+	if len(cfg.ImportCheckSpecs) > 0 {
+		available := checks.BuiltinChecks(checks.BuiltinOptions{
+			KeepTags:         cfg.TagConfig.Keep,
+			IgnoreTags:       cfg.LintIgnoreTags,
+			KeepFiles:        cfg.KeepFiles,
+			PathFormat:       &cfg.PathFormat,
+			Releases:         &cfg.MusicBrainzClient,
+			BadfilesCommands: cfg.BadfilesCommands,
+			BadfilesTimeout:  cfg.BadfilesTimeout,
+		})
+		importChecks, err := checks.ResolveImportChecks(cfg.ImportCheckSpecs, available)
+		if err != nil {
+			return fmt.Errorf("resolve import checks: %w", err)
+		}
+		cfg.ImportChecks = importChecks
+	}
+	return nil
 }
 
 func Config() *wrtag.Config {
@@ -110,8 +129,11 @@ func Config() *wrtag.Config {
 	flag.Var(&lintIgnoreTagParser{&cfg.LintIgnoreTags}, "lint-ignore-tag", "Ignore a tag name when checking for unrecognised tags with wrtag lint (stackable)")
 
 	cfg.BadfilesCommands = map[string][]string{}
-	flag.Var(&badfilesCommandParser{cfg.BadfilesCommands}, "badfiles-command", "Use a custom external checker for a file extension with wrtag lint, e.g. \".ogg ogginfo -q\" (stackable)")
+	flag.Var(&badfilesCommandParser{cfg.BadfilesCommands}, "badfiles-command", "Use a custom external checker for a file extension with the badfiles check, e.g. \".ogg ogginfo -q\" (stackable)")
 	flag.DurationVar(&cfg.BadfilesTimeout, "badfiles-timeout", 30*time.Second, "Per-file timeout for the badfiles check")
+
+	cfg.ImportCheckSpecs = nil
+	flag.Var(&importCheckParser{specs: &cfg.ImportCheckSpecs}, "import-check", "Run a check before importing with a policy: warn (default), skip-release, or abort (stackable)")
 
 	flag.StringVar(&cfg.MusicBrainzClient.BaseURL, "mb-base-url", `https://musicbrainz.org/ws/2/`, "MusicBrainz base URL")
 
@@ -200,6 +222,7 @@ var _ flag.Value = (*diffWeightsParser)(nil)
 var _ flag.Value = (*keepFileParser)(nil)
 var _ flag.Value = (*lintIgnoreTagParser)(nil)
 var _ flag.Value = (*badfilesCommandParser)(nil)
+var _ flag.Value = (*importCheckParser)(nil)
 var _ flag.Value = (*addonsParser)(nil)
 var _ flag.Value = (*uuidParser)(nil)
 
@@ -364,6 +387,31 @@ func (p lintIgnoreTagParser) String() string {
 		return ""
 	}
 	return strings.Join(*p.tags, ", ")
+}
+
+type importCheckParser struct{ specs *[]checks.ImportSpec }
+
+func (p *importCheckParser) Set(value string) error {
+	spec, err := checks.ParseImportSpec(value)
+	if err != nil {
+		return err
+	}
+	*p.specs = append(*p.specs, spec)
+	return nil
+}
+func (p importCheckParser) String() string {
+	if p.specs == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(*p.specs))
+	for _, spec := range *p.specs {
+		policy := spec.Policy
+		if policy == "" {
+			policy = checks.ImportPolicyWarn
+		}
+		parts = append(parts, fmt.Sprintf("%s %s", spec.Name, policy))
+	}
+	return strings.Join(parts, ", ")
 }
 
 type badfilesCommandParser struct{ commands map[string][]string }

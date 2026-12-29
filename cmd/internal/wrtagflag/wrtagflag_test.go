@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.senan.xyz/wrtag"
 	"go.senan.xyz/wrtag/addon"
+	"go.senan.xyz/wrtag/checks"
 	"go.senan.xyz/wrtag/musicbrainz"
 	"golang.org/x/time/rate"
 )
@@ -45,7 +46,7 @@ func TestConfigure(t *testing.T) {
 		Addons:                []addon.Addon{testAddon},
 	}
 
-	Configure(cfg)
+	require.NoError(t, Configure(cfg))
 
 	assert.Equal(t, cfg.MusicBrainzClient.BaseURL, cfg.MusicBrainzUserClient.BaseURL)
 	assert.Same(t, httpClient, cfg.MusicBrainzUserClient.HTTPClient)
@@ -79,4 +80,42 @@ func TestBadfilesCommandParser(t *testing.T) {
 	err = parser.Set(`".ogg" "unterminated`)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "parse badfiles command")
+}
+
+func TestImportCheckParser(t *testing.T) {
+	t.Parallel()
+
+	var specs []checks.ImportSpec
+	parser := importCheckParser{specs: &specs}
+	require.NoError(t, parser.Set("badfiles skip-release"))
+	require.NoError(t, parser.Set("transcode"))
+	assert.Equal(t, []checks.ImportSpec{
+		{Name: "badfiles", Policy: checks.ImportPolicySkipRelease},
+		{Name: "transcode", Policy: checks.ImportPolicyWarn},
+	}, specs)
+	assert.Equal(t, "badfiles skip-release, transcode warn", parser.String())
+
+	require.Error(t, parser.Set(""))
+	require.Error(t, parser.Set("badfiles nope"))
+	require.Error(t, parser.Set("badfiles warn extra"))
+}
+
+func TestConfigureImportChecks(t *testing.T) {
+	t.Parallel()
+
+	cfg := &wrtag.Config{
+		ImportCheckSpecs: []checks.ImportSpec{
+			{Name: "badfiles", Policy: checks.ImportPolicySkipRelease},
+			{Name: "transcode"},
+		},
+	}
+	require.NoError(t, Configure(cfg))
+	require.Len(t, cfg.ImportChecks, 2)
+	assert.Equal(t, "badfiles", cfg.ImportChecks[0].Check.Name())
+	assert.Equal(t, checks.ImportPolicySkipRelease, cfg.ImportChecks[0].Policy)
+	assert.Equal(t, "transcode", cfg.ImportChecks[1].Check.Name())
+	assert.Equal(t, checks.ImportPolicyWarn, cfg.ImportChecks[1].Policy)
+
+	cfg = &wrtag.Config{ImportCheckSpecs: []checks.ImportSpec{{Name: "nope"}}}
+	require.ErrorContains(t, Configure(cfg), `unknown import check "nope"`)
 }

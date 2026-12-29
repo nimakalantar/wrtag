@@ -62,7 +62,10 @@ func main() {
 		researchLinkQuerier = wrtagflag.ResearchLinks()
 	)
 	wrtagflag.Parse()
-	wrtagflag.Configure(cfg)
+	if err := wrtagflag.Configure(cfg); err != nil {
+		slog.Error("configure", "err", err)
+		return
+	}
 
 	if flag.NArg() == 0 {
 		slog.Error("no command provided")
@@ -298,6 +301,11 @@ const (
 )
 
 func runSync(ctx context.Context, cfg *wrtag.Config, stats *syncStats, dirs []string, ageYounger, ageOlder time.Duration, dryRun bool, numWorkers int) error { //nolint:unparam
+	// sync re-tags existing library releases rather than importing new ones, so
+	// import checks are not run here.
+	syncCfg := *cfg
+	syncCfg.ImportChecks = nil
+	cfg = &syncCfg
 	if numWorkers < 1 {
 		numWorkers = 1
 	}

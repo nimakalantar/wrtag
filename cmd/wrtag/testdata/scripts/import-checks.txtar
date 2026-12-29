@@ -1,0 +1,35 @@
+env WRTAG_PATH_FORMAT='albums/{{ .Release.Title | safepath }}/{{ .Track.Position }}{{ .Ext }}'
+env BADFILES_ARGS_LOG='badfiles-args'
+env FLAC_DETECTIVE_ARGS_LOG='flac-args'
+
+# badfiles skip-release stops the import before matching or moving files
+exec tag write 'incoming/bad/bad.flac' title 'Bad' , tracknumber 1 , album 'Bad' , artist 'Artist'
+! exec wrtag -badfiles-command '.flac flac --test' -import-check 'badfiles skip-release' move -yes incoming/bad
+stderr 'import check skipped release: badfiles:'
+stderr 'corrupt file'
+exists 'incoming/bad/bad.flac'
+! exists 'albums'
+
+# transcode skip-release stops the import before matching or moving files
+exec tag write 'incoming/transcode/2.flac' title 'Two' , tracknumber 1 , album 'Two' , artist 'Artist'
+! exec wrtag -import-check 'transcode skip-release' move -yes incoming/transcode
+stderr 'import check skipped release: transcode:'
+stderr 'possible transcode'
+exists 'incoming/transcode/2.flac'
+! exists 'albums'
+
+# warn policy logs findings and still imports the release
+exec tag write 'incoming/kat/1.flac' title 'Alarms' , tracknumber 1 , album 'Kat Moda' , artist 'Jeff Mills' , musicbrainz_albumid 'e47d04a4-7460-427d-a731-cc82386d85f1'
+exec tag write 'incoming/kat/2 bad.flac' title 'The Bells' , tracknumber 2 , album 'Kat Moda' , artist 'Jeff Mills' , musicbrainz_albumid 'e47d04a4-7460-427d-a731-cc82386d85f1'
+exec tag write 'incoming/kat/3.flac' title 'The Bells (Festival mix)' , tracknumber 3 , album 'Kat Moda' , artist 'Jeff Mills' , musicbrainz_albumid 'e47d04a4-7460-427d-a731-cc82386d85f1'
+exec wrtag -badfiles-command '.flac flac --test' -import-check 'badfiles warn' copy -yes incoming/kat
+stderr 'import check finding'
+stderr 'corrupt file'
+exists 'albums/Kat Moda/1.flac'
+exists 'albums/Kat Moda/2.flac'
+exists 'albums/Kat Moda/3.flac'
+
+# sync re-tags existing releases and does not run import checks
+exec rm -r albums
+exec wrtag -badfiles-command '.flac flac --test' -import-check 'badfiles skip-release' sync incoming/kat
+! stderr 'import check'
