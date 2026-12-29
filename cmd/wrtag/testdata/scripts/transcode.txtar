@@ -1,0 +1,47 @@
+env WRTAG_PATH_FORMAT='albums/{{ .Release.Title | safepath }}/{{ .Track.Position }}{{ .Ext }}'
+env FLAC_DETECTIVE_ARGS_LOG='flac-args'
+
+exec tag write 'albums/Probe/1.flac' title 'One'
+exec tag write 'albums/Probe/2.flac' title 'Two'
+exec tag write 'albums/Probe/3.flac' title 'Three'
+exec tag write 'albums/Probe/4.mp3' title 'Four'
+
+# transcode is opt-in and not part of the default lint checks
+exec wrtag lint -fail-on never
+! stdout '\[transcode/'
+! exists flac-args
+
+exec wrtag lint -check transcode -fail-on never
+stdout '2\.flac: possible transcode: verdict=SUSPICIOUS score=60: Probable transcoding \[transcode/warning\]'
+stdout '3\.flac: possible transcode: verdict=FAKE_CERTAIN score=100: Transcoding confirmed \[transcode/error\]'
+! stdout '1\.flac'
+! stdout '4\.mp3'
+grep '2\.flac' flac-args
+! grep '4\.mp3' flac-args
+
+# read-only: no verdict tags are written
+! exec tag check 'albums/Probe/1.flac' flacdetective_verdict AUTHENTIC
+! exec tag check 'albums/Probe/2.flac' flacdetective_verdict SUSPICIOUS
+! exec tag check 'albums/Probe/3.flac' flacdetective_verdict FAKE_CERTAIN
+exec tag check 'albums/Probe/1.flac' title 'One'
+
+# cached clean verdict tags skip analysis
+exec tag write 'albums/Probe/1.flac' flacdetective_verdict AUTHENTIC
+exec tag write 'albums/Probe/1.flac' flacdetective_score 5
+rm flac-args
+exec wrtag lint -check transcode -fail-on never
+stdout '2\.flac: possible transcode: verdict=SUSPICIOUS score=60'
+stdout '3\.flac: possible transcode: verdict=FAKE_CERTAIN score=100'
+! stdout '1\.flac'
+! grep '1\.flac' flac-args
+
+# cached non-clean verdict tags are not trusted; files are analysed directly
+exec tag write 'albums/Probe/2.flac' flacdetective_verdict SUSPICIOUS
+exec tag write 'albums/Probe/2.flac' flacdetective_score 60
+rm flac-args
+exec wrtag lint -check transcode -fail-on never
+stdout '2\.flac: possible transcode: verdict=SUSPICIOUS score=60'
+grep '2\.flac' flac-args
+exec tag check 'albums/Probe/2.flac' flacdetective_verdict SUSPICIOUS
+exec tag check 'albums/Probe/2.flac' flacdetective_score 60
+! exec tag check 'albums/Probe/3.flac' flacdetective_verdict FAKE_CERTAIN
