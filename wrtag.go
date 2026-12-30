@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -580,35 +581,107 @@ func uniqueMoveTempPath(dir string) (string, error) {
 	return "", fmt.Errorf("couldn't find unique temp path in %q", dir)
 }
 
-// releaseSearchTags returns release-level tags for querying MusicBrainz,
-// filling each field from the first track that has it. Releases can contain
-// partially tagged files (for example after a partial copy or failed tag
-// write), so depending on track 0 alone can drop available album/artist data.
+// releaseTagFields are the release-level tags used to query MusicBrainz and
+// score release diffs. They are resolved by consensus across all tracks rather
+// than trusting whichever track sorts first, which may be a stray file.
+var releaseTagFields = []string{
+	normtag.MusicBrainzReleaseID,
+	normtag.MusicBrainzArtistID,
+	normtag.MusicBrainzReleaseGroupID,
+	normtag.Album,
+	normtag.AlbumArtist,
+	normtag.Artist,
+	normtag.Date,
+	normtag.MediaFormat,
+	normtag.Label,
+	normtag.CatalogueNum,
+	normtag.Barcode,
+}
+
+// releaseSearchTags returns release-level tags for querying MusicBrainz.
+// Releases can contain partially tagged files and stray tracks with divergent
+// tags, so release fields are chosen by consensus across all tracks.
 func releaseSearchTags(pathTags []PathTags) map[string][]string {
-	fields := []string{
-		normtag.MusicBrainzReleaseID,
-		normtag.MusicBrainzArtistID,
-		normtag.MusicBrainzReleaseGroupID,
-		normtag.Album,
-		normtag.AlbumArtist,
-		normtag.Artist,
-		normtag.Date,
-		normtag.MediaFormat,
-		normtag.Label,
-		normtag.CatalogueNum,
-		normtag.Barcode,
-	}
-	tags := map[string][]string{}
-	for _, field := range fields {
-		for _, pt := range pathTags {
-			if normtag.Get(pt.Tags, field) == "" {
-				continue
-			}
-			normtag.Set(tags, field, normtag.Values(pt.Tags, field)...)
-			break
+	tagFiles := mapFunc(pathTags, func(_ int, pt PathTags) map[string][]string { return pt.Tags })
+	return releaseConsensusTags(tagFiles)
+}
+
+// releaseConsensusTags returns the consensus value for each release-level tag
+// field across all tracks.
+func releaseConsensusTags(tagFiles []map[string][]string) map[string][]string {
+	tags := make(map[string][]string, len(releaseTagFields))
+	for _, field := range releaseTagFields {
+		if value := releaseConsensusValue(field, tagFiles); value != "" {
+			normtag.Set(tags, field, value)
 		}
 	}
 	return tags
+}
+
+// releaseConsensusValue returns the value for a release-level tag field that
+// the most tracks agree on. Ties fall back to the first non-empty value in
+// track order, so a result is deterministic and matches the old first-track
+// behaviour when tracks disagree evenly. Album "base (disc N)" variants are
+// counted as the same base title when tracks disagree.
+func releaseConsensusValue(field string, tagFiles []map[string][]string) string {
+	values := make([]string, 0, len(tagFiles))
+	for _, tagFile := range tagFiles {
+		values = append(values, normtag.Get(tagFile, field))
+	}
+	if field == normtag.Album {
+		values = normalizeAlbumDiscVariants(values)
+	}
+
+	counts := make(map[string]int, len(values))
+	var best string
+	var bestCount int
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		counts[value]++
+		if counts[value] > bestCount {
+			best = value
+			bestCount = counts[value]
+		}
+	}
+	return best
+}
+
+var albumDiscSuffixRe = regexp.MustCompile(`(?i)\s*\(\s*disc\s+\d+\s*\)\s*$`)
+
+// normalizeAlbumDiscVariants strips "(disc N)" suffixes when tracks disagree on
+// the album tag, so a handful of "Album (disc 5)" files still vote for "Album".
+// A uniform album tag is returned unchanged.
+func normalizeAlbumDiscVariants(values []string) []string {
+	var first string
+	var mixed bool
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if first == "" {
+			first = value
+			continue
+		}
+		if value != first {
+			mixed = true
+			break
+		}
+	}
+	if !mixed {
+		return values
+	}
+
+	normalized := make([]string, len(values))
+	for i, value := range values {
+		base := albumDiscSuffixRe.ReplaceAllString(value, "")
+		if base == "" {
+			base = value
+		}
+		normalized[i] = base
+	}
+	return normalized
 }
 
 // ReadReleaseDir reads a directory containing music files and extracts tags from each file.
@@ -860,14 +933,14 @@ func DiffRelease(weights DiffWeights, release *musicbrainz.Release, tracks []mus
 
 	var diffs []Diff
 	{
-		tf := tagFiles[0]
+		releaseTags := releaseConsensusTags(tagFiles)
 		diffs = append(diffs,
-			diff(weight("release"), "release", normtag.Get(tf, normtag.Album), release.Title),
-			diff(weight("artist"), "artist", normtag.Get(tf, normtag.AlbumArtist), musicbrainz.ArtistsEnString(release.Artists)),
-			diff(weight("label"), "label", normtag.Get(tf, normtag.Label), labelInfo.Label.Name),
-			diff(weight("catalogue num"), "catalogue num", normtag.Get(tf, normtag.CatalogueNum), labelInfo.CatalogNumber),
-			diff(weight("barcode"), "barcode", normtag.Get(tf, normtag.Barcode), release.Barcode),
-			diff(weight("media format"), "media format", normtag.Get(tf, normtag.MediaFormat), release.Media[0].Format),
+			diff(weight("release"), "release", normtag.Get(releaseTags, normtag.Album), release.Title),
+			diff(weight("artist"), "artist", normtag.Get(releaseTags, normtag.AlbumArtist), musicbrainz.ArtistsEnString(release.Artists)),
+			diff(weight("label"), "label", normtag.Get(releaseTags, normtag.Label), labelInfo.Label.Name),
+			diff(weight("catalogue num"), "catalogue num", normtag.Get(releaseTags, normtag.CatalogueNum), labelInfo.CatalogNumber),
+			diff(weight("barcode"), "barcode", normtag.Get(releaseTags, normtag.Barcode), release.Barcode),
+			diff(weight("media format"), "media format", normtag.Get(releaseTags, normtag.MediaFormat), release.Media[0].Format),
 		)
 	}
 
