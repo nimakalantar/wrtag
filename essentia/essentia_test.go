@@ -112,3 +112,18 @@ exit 1
 	assert.NotContains(t, err.Error(), "wait cmd")
 	requireProcessReaped(t, pidFile)
 }
+
+func TestReadIncludesStdoutInError(t *testing.T) {
+	//nolint:paralleltest // mutates PATH via t.Setenv
+	pidFile, _ := writeFakeExtractor(t, `#!/bin/sh
+echo $$ > "$ESSENTIA_TEST_PID"
+echo "SingleBeatLoudness: size of input beat cannot be smaller than beatWindowSize + beatDuration"
+exit 1
+`)
+
+	_, err := Read(context.Background(), "track.flac")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no JSON found in output")
+	assert.Contains(t, err.Error(), "SingleBeatLoudness: size of input beat cannot be smaller than beatWindowSize + beatDuration")
+	requireProcessReaped(t, pidFile)
+}
