@@ -79,6 +79,13 @@ func TestDefaultChecks(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, selected, 1)
 	assert.Equal(t, checks.NameDuplicates, selected[0].Name())
+
+	// transcode is opt-in and available for explicit selection, but not a
+	// default check.
+	selected, err = checks.Select(available, []string{checks.NameTranscode})
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	assert.Equal(t, checks.NameTranscode, selected[0].Name())
 }
 
 func TestParseSeverityAndThreshold(t *testing.T) {

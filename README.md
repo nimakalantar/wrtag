@@ -184,6 +184,7 @@ $ wrtag lint -check tags,orphan       # run specific checks, comma-separated
 $ wrtag lint -check path              # check paths against MusicBrainz and path-format
 $ wrtag lint -check duplicates        # find duplicate tracks (opt-in)
 $ wrtag lint -check duplicates -album # group duplicate albums instead of tracks
+$ wrtag lint -check transcode         # opt-in FLAC Detective transcode check
 $ wrtag lint -check badfiles          # check audio files for corruption with external tools
 $ wrtag -badfiles-command ".ogg ogginfo -q" -badfiles-timeout 10s lint -check badfiles
 $ wrtag lint -json                    # print findings as a JSON array
@@ -199,6 +200,8 @@ The `path` check is opt-in with `-check path` because it queries MusicBrainz for
 The `badfiles` check is opt-in with `-check badfiles`. It runs `flac --test --warnings-as-errors --silent` for `.flac` files and `mp3val` for `.mp3` files, treating a non-zero exit as an error, `WARNING:` output on a zero exit as a warning, and a per-file timeout (`-badfiles-timeout`, default `30s`) as a timeout error. Unmapped extensions and missing checker binaries are reported as informational findings once per extension or checker. `-badfiles-command <ext> <command>` overrides or adds a checker for an extension; the command is shell-split and the file path is appended as the last argument. Lint stays read-only.
 
 The `duplicates` check is opt-in with `-check duplicates` because it compares tracks across the whole library rather than one release at a time. It groups tracks across all release directories by `MUSICBRAINZ_ALBUMID` and `MUSICBRAINZ_TRACKID`, skipping tracks where either key is empty, and reports one warning per duplicate group with the copy count and paths. With `-album` it groups release directories by `MUSICBRAINZ_ALBUMID` instead. Lint stays read-only; duplicates are never deleted, merged, or moved.
+
+The `transcode` check is opt-in with `-check transcode` and is not part of the default checks because it requires `flac-detective` in `$PATH` and is expensive. It analyses lossless files (FLAC, WAV, APE, and ALAC MP4) and emits findings for `SUSPICIOUS` (warning) and `FAKE_CERTAIN` (error) verdicts; clean files are silent. Existing `FLACDETECTIVE_VERDICT=AUTHENTIC` tags are reused to skip analysis, while other files are analysed directly. Lint never writes `FLACDETECTIVE_VERDICT` or `FLACDETECTIVE_SCORE` tags; if those tags are present they can be allowed with `-tag-config keep` or `-lint-ignore-tag` to avoid unrecognised-tag warnings.
 
 `wrtag lint` is read-only and exits non-zero when it finds a finding at or above the `-fail-on` severity. Use `wrtag sync` to fix tags and paths.
 

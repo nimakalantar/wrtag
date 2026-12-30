@@ -3,6 +3,8 @@ package checks
 import (
 	"time"
 
+	"go.senan.xyz/wrtag/flacdetective"
+
 	"go.senan.xyz/wrtag/pathformat"
 )
 
@@ -22,10 +24,13 @@ type BuiltinOptions struct {
 	BadfilesCommands map[string][]string
 	BadfilesTimeout  time.Duration
 	DuplicatesAlbum  bool
+	// Transcode configures flac-detective analysis for the opt-in transcode
+	// check. A zero SampleDuration uses flacdetective.DefaultSampleDuration.
+	Transcode flacdetective.Options
 }
 
-// BuiltinChecks returns the built-in tags, orphan, path, badfiles, and
-// duplicates checks.
+// BuiltinChecks returns the built-in tags, orphan, path, badfiles,
+// duplicates, and transcode checks.
 func BuiltinChecks(opts BuiltinOptions) []Check {
 	return []Check{
 		NewTagsCheck(opts.KeepTags, opts.IgnoreTags),
@@ -37,5 +42,6 @@ func BuiltinChecks(opts BuiltinOptions) []Check {
 			KeepFiles: opts.KeepFiles,
 		}),
 		NewDuplicatesCheck(DuplicatesCheckConfig{Album: opts.DuplicatesAlbum}),
+		NewTranscodeCheck(TranscodeCheckConfig{Options: opts.Transcode}),
 	}
 }
