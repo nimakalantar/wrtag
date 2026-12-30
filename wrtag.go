@@ -166,6 +166,9 @@ func ProcessDir(
 		// otherwise invalid directory valid. Re-sort because filename track
 		// numbers may order tracks differently than paths alone.
 		enrichFromFilename(pathTags)
+		// Infer discs before filename track numbers and sorting so flat
+		// multi-disc releases can order by disc and filename position.
+		inferDiscNumbers(pathTags)
 		propagateReleaseTags(pathTags)
 		enrichFromPath(srcDir, cfg.PathFormat.Root(), pathTags)
 		if filenameTracks, ok := filenameTrackNumbers(pathTags); ok {
@@ -460,14 +463,35 @@ type PathTags = library.Track
 // sortReleaseDirWithFilenameTracks orders tracks using filename-derived
 // track numbers for each directory. It is used when from-filename gives a
 // consistent numbered filename pattern, so stale track-number tags can't pair
-// a file with the wrong release track. Disc numbers are deliberately not part
-// of the key: partially tagged releases can have a disc number on only some
-// files, which would otherwise split the filename order and put the untagged
-// files first.
+// a file with the wrong release track.
+//
+// If filename track numbers repeat in one directory (a flat multi-disc
+// release), they must be disambiguated by disc number. If they are unique per
+// directory, disc numbers are deliberately not part of the key: partially
+// tagged single-disc releases can have a disc number on only some files, which
+// would otherwise split the filename order and put the untagged files first.
 func sortReleaseDirWithFilenameTracks(pathTags []PathTags, filenameTracks map[string]string) {
+	useDisc := false
+	seen := map[string]map[string]struct{}{}
+	for _, pt := range pathTags {
+		dir := filepath.Dir(pt.Path)
+		if seen[dir] == nil {
+			seen[dir] = map[string]struct{}{}
+		}
+		if _, dup := seen[dir][filenameTracks[pt.Path]]; dup {
+			useDisc = true
+			break
+		}
+		seen[dir][filenameTracks[pt.Path]] = struct{}{}
+	}
 	slices.SortFunc(pathTags, func(a, b PathTags) int {
+		discCmp := 0
+		if useDisc {
+			discCmp = natcmp.Compare(normtag.Get(a.Tags, normtag.DiscNumber), normtag.Get(b.Tags, normtag.DiscNumber))
+		}
 		return cmp.Or(
 			natcmp.Compare(filepath.Dir(a.Path), filepath.Dir(b.Path)),
+			discCmp,
 			natcmp.Compare(filenameTracks[a.Path], filenameTracks[b.Path]),
 			natcmp.Compare(a.Path, b.Path),
 		)
