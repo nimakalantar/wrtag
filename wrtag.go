@@ -922,7 +922,10 @@ func DiffRelease(weights DiffWeights, release *musicbrainz.Release, tracks []mus
 	labelInfo := musicbrainz.AnyLabelInfo(release)
 
 	var score float64
-	diff := Differ(&score)
+	diff := diffWithScores(&score)
+	diffNorm := func(w float64, field, a, b string) Diff {
+		return diff(w, field, a, b, diffNormText(a), diffNormText(b))
+	}
 
 	weight := func(t string) float64 {
 		if w, ok := weights[t]; ok {
@@ -934,27 +937,32 @@ func DiffRelease(weights DiffWeights, release *musicbrainz.Release, tracks []mus
 	var diffs []Diff
 	{
 		releaseTags := releaseConsensusTags(tagFiles)
+		albumArtist := normtag.Get(releaseTags, normtag.AlbumArtist)
 		diffs = append(diffs,
-			diff(weight("release"), "release", normtag.Get(releaseTags, normtag.Album), release.Title),
-			diff(weight("artist"), "artist", normtag.Get(releaseTags, normtag.AlbumArtist), musicbrainz.ArtistsEnString(release.Artists)),
-			diff(weight("label"), "label", normtag.Get(releaseTags, normtag.Label), labelInfo.Label.Name),
-			diff(weight("catalogue num"), "catalogue num", normtag.Get(releaseTags, normtag.CatalogueNum), labelInfo.CatalogNumber),
-			diff(weight("barcode"), "barcode", normtag.Get(releaseTags, normtag.Barcode), release.Barcode),
-			diff(weight("media format"), "media format", normtag.Get(releaseTags, normtag.MediaFormat), release.Media[0].Format),
+			diffNorm(weight("release"), "release", normtag.Get(releaseTags, normtag.Album), release.Title),
+			diff(weight("artist"), "artist", albumArtist, musicbrainz.ArtistsEnString(release.Artists),
+				artistCreditKeyFromString(albumArtist), artistCreditKeyFromNames(musicbrainz.ArtistsEnNames(release.Artists))),
+			diffNorm(weight("label"), "label", normtag.Get(releaseTags, normtag.Label), labelInfo.Label.Name),
+			diffNorm(weight("catalogue num"), "catalogue num", normtag.Get(releaseTags, normtag.CatalogueNum), labelInfo.CatalogNumber),
+			diffNorm(weight("barcode"), "barcode", normtag.Get(releaseTags, normtag.Barcode), release.Barcode),
+			diffNorm(weight("media format"), "media format", normtag.Get(releaseTags, normtag.MediaFormat), release.Media[0].Format),
 		)
 	}
 
 	for i := range max(len(tagFiles), len(tracks)) {
-		var a, b string
+		var a, b, aScore, bScore string
 		if i < len(tagFiles) {
 			tagFile := tagFiles[i]
-			a = strings.Join(trimZero(normtag.Get(tagFile, normtag.Artist), normtag.Get(tagFile, normtag.Title)), " – ")
+			artist, title := normtag.Get(tagFile, normtag.Artist), normtag.Get(tagFile, normtag.Title)
+			a = strings.Join(trimZero(artist, title), " – ")
+			aScore = artistCreditKeyFromString(artist) + diffNormText(title)
 		}
 		if i < len(tracks) {
 			track := tracks[i]
 			b = strings.Join(trimZero(musicbrainz.ArtistsEnString(track.Artists), track.Title), " – ")
+			bScore = artistCreditKeyFromNames(musicbrainz.ArtistsEnNames(track.Artists)) + diffNormText(track.Title)
 		}
-		diffs = append(diffs, diff(weight("track"), fmt.Sprintf("track %d", i+1), a, b))
+		diffs = append(diffs, diff(weight("track"), fmt.Sprintf("track %d", i+1), a, b, aScore, bScore))
 	}
 
 	return score, diffs
@@ -967,10 +975,19 @@ var (
 // Differ creates a difference function that compares two strings and updates a running score.
 // The returned function calculates text differences and accumulates weighted distances for scoring.
 func Differ(score *float64) func(weight float64, field string, a, b string) Diff {
+	diff := diffWithScores(score)
+	return func(w float64, field, a, b string) Diff {
+		return diff(w, field, a, b, diffNormText(a), diffNormText(b))
+	}
+}
+
+// diffWithScores is like Differ, but takes pre-normalised strings for scoring so that
+// callers can choose a comparison key independently of the raw values shown in diffs.
+func diffWithScores(score *float64) func(weight float64, field string, a, b, aNorm, bNorm string) Diff {
 	var total float64
 	var totalDist float64
 
-	return func(w float64, field, a, b string) Diff {
+	return func(w float64, field, a, b, aNorm, bNorm string) Diff {
 		diffs := dm.DiffMain(a, b, false)
 
 		var d Diff
@@ -984,8 +1001,6 @@ func Differ(score *float64) func(weight float64, field string, a, b string) Diff
 		}
 
 		// separate, norm diff for score calculation. only if we have both fields
-		aNorm, bNorm := diffNormText(a), diffNormText(b)
-
 		diffs = dm.DiffMain(aNorm, bNorm, false)
 		totalDist += float64(dm.DiffLevenshtein(diffs)) * w
 		total += float64(max(len([]rune(aNorm)), len([]rune(bNorm))))
@@ -1006,6 +1021,38 @@ func diffNormText(input string) string {
 		}
 		return -1
 	}, input)
+}
+
+// artistCreditSeparator matches punctuation and common joinphrases that can separate artist
+// credits. It is applied to both local tags and MusicBrainz artist names, so names that
+// contain one of these separators, like "Earth, Wind & Fire", still split symmetrically.
+var artistCreditSeparator = regexp.MustCompile(`(?i)\s*(?:,|;|/|&|\bw/|\bwith\b|\bfeaturing\b|\bfeat\b\.?|\bft\b\.?|\band\b|\bvs\b\.?)\s*`)
+
+// artistCreditKeyFromString returns a comparison key for a local artist credit string.
+func artistCreditKeyFromString(credit string) string {
+	return artistCreditKeyFromComponents(artistCreditSeparator.Split(credit, -1))
+}
+
+// artistCreditKeyFromNames returns a comparison key from MusicBrainz artist credit components.
+func artistCreditKeyFromNames(names []string) string {
+	var components []string
+	for _, name := range names {
+		components = append(components, artistCreditSeparator.Split(name, -1)...)
+	}
+	return artistCreditKeyFromComponents(components)
+}
+
+// artistCreditKeyFromComponents normalises and sorts artist name components so that credits
+// differing only in ordering, joinphrases or separators compare equal.
+func artistCreditKeyFromComponents(components []string) string {
+	keys := make([]string, 0, len(components))
+	for _, component := range components {
+		if key := diffNormText(component); key != "" {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return strings.Join(keys, "")
 }
 
 // TagConfig defines which tags to preserve from source files and which to remove.
